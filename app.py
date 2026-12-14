@@ -1,11 +1,19 @@
 from datetime import date, datetime, timedelta
 import os
 from dotenv import load_dotenv
-
+import openpyxl
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.drawing.image import Image
+from openpyxl.worksheet.page import PageMargins
+from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor, AnchorMarker
+from openpyxl.drawing.xdr import XDRPositiveSize2D
+from openpyxl.utils.units import pixels_to_EMU, points_to_pixels
 import requests
 import re
 import pandas as pd
+import base64
 import io
+import difflib
 import sqlite3
 import unicodedata
 import traceback
@@ -13,14 +21,27 @@ from flask import Flask, render_template, request, redirect, url_for, send_file,
 from werkzeug.security import check_password_hash
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import text, or_
+from functools import lru_cache
+
+# Regra única de território (mesma usada no formulário, nos certificados e na auditoria)
+from territorio import (IndiceTerritorios, ReferenciaCeps, montar_territorio, limpar_cep,
+                        normalizar_bairro, ZONAS, zona_de)
 
 app = Flask(__name__)
 
 basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(basedir, '.env'))
 
+# Segredos ficam no arquivo .env (fora do git). Veja .env.example.
 app.secret_key = os.getenv('FLASK_SECRET_KEY')
 SENHA_SISTEMA_HASH = os.getenv('SENHA_SISTEMA_HASH')
+
+_faltando = [nome for nome, valor in (('FLASK_SECRET_KEY', app.secret_key),
+                                      ('SENHA_SISTEMA_HASH', SENHA_SISTEMA_HASH)) if not valor]
+if _faltando:
+    raise RuntimeError(
+        'Configuração ausente no arquivo .env: ' + ', '.join(_faltando) +
+        '. Copie .env.example para .env e preencha os valores.')
 
 # --- INÍCIO DO FILTRO DE DATAS ---
 @app.template_filter('formatardata')
@@ -45,6 +66,13 @@ db = SQLAlchemy(app)
 # MODELOS
 # ==========================================
 
+class ConselhoTutelar(db.Model):
+    __tablename__ = 'conselhos_tutelares'
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(100), nullable=False)
+    email = db.Column(db.String(150))
+    telefone = db.Column(db.String(50))
+
 class TerritorioSP(db.Model):
     __tablename__ = 'territorios_sp'
     id = db.Column(db.Integer, primary_key=True)
@@ -63,7 +91,11 @@ class Entidade(db.Model):
     presidencia = db.Column('presidencia', db.String(150))
     email = db.Column('email', db.String(150))
     cep = db.Column('cep', db.String(20))
-    numero = db.Column('numero', db.String(20)) 
+    rua = db.Column('rua', db.String(255))
+    bairro = db.Column('bairro', db.String(150))
+    numero = db.Column('numero', db.String(20))
+    distrito = db.Column('distrito', db.String(150))
+    subprefeitura = db.Column('subprefeitura', db.String(150))
     complemento = db.Column('complemento', db.String(150))
     telefone1 = db.Column('telefone1', db.String(20))
     telefone2 = db.Column('telefone2', db.String(20))
@@ -73,6 +105,8 @@ class Entidade(db.Model):
     proc_atualizacao = db.Column('proc_atualizacao', db.String(100))
     tipo_de_atendimento = db.Column('tipo_de_atendimento', db.String(100))
     documento_sede = db.Column('documento_sede', db.String(100))
+    historico_sei = db.Column('historico_sei', db.Text)
+    conselho_tutelar = db.Column('conselho_tutelar', db.String(150))
 
 class Registro(db.Model):
     __tablename__ = 'registros'
@@ -134,11 +168,116 @@ class Servico(db.Model):
     pag_do_se = db.Column('pag_do_se', db.String(50))
     proc_prog_atualizacao = db.Column('proc_prog_atualizacao', db.String(100))
 
+    # Endereço e território do LOCAL onde o programa funciona.
+    # Vazio = programa no endereço da sede: o certificado usa o território da entidade.
+    rua_se = db.Column('rua_se', db.String(255))
+    bairro_se = db.Column('bairro_se', db.String(150))
+    distrito_se = db.Column('distrito_se', db.String(150))
+    subprefeitura_se = db.Column('subprefeitura_se', db.String(150))
+    conselho_se = db.Column('conselho_se', db.String(150))
+
+CAMPOS_TERRITORIO_PROG = ('rua_se', 'bairro_se', 'distrito_se', 'subprefeitura_se', 'conselho_se')
+
+
+def garantir_colunas(tabela, colunas):
+    """O create_all não cria colunas novas em tabela que já existe (SQLite).
+    Isto adiciona as que faltarem, uma vez só. Não mexe nos dados."""
+    existentes = {linha[1] for linha in db.session.execute(text(f"PRAGMA table_info({tabela})"))}
+    for nome, tipo in colunas:
+        if nome not in existentes:
+            db.session.execute(text(f"ALTER TABLE {tabela} ADD COLUMN {nome} {tipo}"))
+            print(f"[migração] coluna {tabela}.{nome} criada")
+    db.session.commit()
+
+
 with app.app_context():
     db.create_all()
+    garantir_colunas('servicos', [('rua_se', 'VARCHAR(255)'), ('bairro_se', 'VARCHAR(150)'),
+                                  ('distrito_se', 'VARCHAR(150)'), ('subprefeitura_se', 'VARCHAR(150)'),
+                                  ('conselho_se', 'VARCHAR(150)')])
 
     db.session.execute(text("UPDATE registros SET id = rowid WHERE id IS NULL"))
     db.session.commit()
+
+
+def _resolver_caminho_logo(nome_arquivo):
+    candidatos = [
+        os.path.join(basedir, "static", nome_arquivo),
+        os.path.join(basedir, nome_arquivo),
+    ]
+    nome_sem_ext, _ = os.path.splitext(nome_arquivo)
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        candidatos.append(os.path.join(basedir, "static", f"{nome_sem_ext}{ext}"))
+        candidatos.append(os.path.join(basedir, f"{nome_sem_ext}{ext}"))
+    for caminho in candidatos:
+        if os.path.isfile(caminho):
+            return caminho
+    return None
+
+
+def inserir_logo_planilha(ws, nome_arquivo="logo_ro.png", altura_linha_pt=218.25, margem_px=10, ultima_col="G"):
+    """Coloca a logo dentro da linha 1, alinhada à direita da tabela, com a
+    altura ajustada à altura da linha. Devolve True/False para facilitar o diagnóstico."""
+    caminho_logo = _resolver_caminho_logo(nome_arquivo)
+    if not caminho_logo:
+        print(f"[LOGO] NÃO ENCONTRADA: procurei '{nome_arquivo}' em {os.path.join(basedir, 'static')} e em {basedir}")
+        return False
+
+    try:
+        img = Image(caminho_logo)  # exige Pillow: pip install pillow
+        altura_alvo = max(1, int(points_to_pixels(altura_linha_pt)) - 2 * margem_px)
+        proporcao = altura_alvo / img.height
+        largura = max(1, int(round(img.width * proporcao)))
+        altura = max(1, int(round(img.height * proporcao)))
+        img.width, img.height = largura, altura
+
+        # Converte a letra da última coluna (ex.: 'G' -> 6, 'D' -> 3) e alinha à direita
+        col_idx = openpyxl.utils.column_index_from_string(ultima_col) - 1
+        largura_col = ws.column_dimensions[ultima_col].width or 10
+        largura_col_px = int(largura_col * 7 + 5)  # 1 unidade de coluna Excel ≈ 7px
+        offset_x_px = max(0, largura_col_px - largura - margem_px)
+
+        marcador = AnchorMarker(
+            col=col_idx,
+            colOff=pixels_to_EMU(offset_x_px),
+            row=0,
+            rowOff=pixels_to_EMU(margem_px),
+        )
+        img.anchor = OneCellAnchor(
+            _from=marcador,
+            ext=XDRPositiveSize2D(pixels_to_EMU(largura), pixels_to_EMU(altura)),
+        )
+        ws.add_image(img)
+        print(f"[LOGO] inserida à direita na col {ultima_col}: {caminho_logo} ({largura}x{altura}px)")
+        return True
+    except ImportError as e:
+        import sys
+        import openpyxl.drawing.image as _oi
+        print(f"[LOGO] ImportError: {e}")
+        print(f"[LOGO] Python que está rodando o Flask: {sys.executable}")
+        print(f"[LOGO] openpyxl enxergou o Pillow ao iniciar? {bool(_oi.PILImage)}"
+              " (False = Pillow não existia quando o Flask iniciou ou está em outro Python; feche o terminal e inicie de novo)")
+    except Exception:
+        print(f"[LOGO] erro ao inserir '{caminho_logo}':")
+        traceback.print_exc()
+    return False
+
+
+def chave_ordenacao_registro(numero_registro):
+    """Chave de ordenação cronológica para registros no formato '0000/00' (mais antigo primeiro).
+    Anos >= 90 são tratados como 19XX (a partir de 94 -> 1994) e anos < 90 como 20XX."""
+    texto = (numero_registro or "").strip()
+    match = re.search(r'(\d+)\s*/\s*(\d{2,4})', texto)
+    if match:
+        numero = int(match.group(1))
+        ano = int(match.group(2))
+        if ano < 100:
+            ano_completo = 1900 + ano if ano >= 90 else 2000 + ano
+        else:
+            ano_completo = ano
+        return (0, ano_completo, numero, texto)
+    return (1, 9999, 999999, texto)
+
 
 # ==========================================
 # ROTAS
@@ -154,10 +293,21 @@ def listar_entidades():
     
     if termo_busca:
         termo = f"%{termo_busca}%"
+
+        termo_cnpj = termo 
+        termo_registro = termo
+        numeros_busca = re.sub(r'\D', '', termo_busca)
+        
+        if len(numeros_busca) == 14:
+            termo_cnpj = f"%{numeros_busca[:2]}.{numeros_busca[2:5]}.{numeros_busca[5:8]}/{numeros_busca[8:12]}-{numeros_busca[12:]}%"
+        elif 4 <= len(numeros_busca) <= 7: 
+            termo_registro = f"%{numeros_busca[:-2]}/{numeros_busca[-2:]}%"
+
         paginacao = Entidade.query.filter(
             db.or_(
                 Entidade.registro.ilike(termo),
-                Entidade.cnpj.ilike(termo),
+                Entidade.cnpj.ilike(termo_cnpj),
+                Entidade.registro.ilike(termo_registro),
                 Entidade.sigla.ilike(termo),
                 Entidade.nome_ong.ilike(termo),
                 Entidade.sigla.ilike(termo),
@@ -205,10 +355,15 @@ def editar_entidade(id_registro):
         ong.nome_ong = request.form.get('nome_ong')
         ong.sigla = request.form.get('sigla')
         
-        # Endereço
+        # Endereço e Território
         ong.cep = request.form.get('cep')
+        ong.rua = request.form.get('rua')
+        ong.bairro = request.form.get('bairro')
         ong.numero = request.form.get('numero')
         ong.complemento = request.form.get('complemento')
+        ong.distrito = request.form.get('distrito')
+        ong.subprefeitura = request.form.get('subprefeitura')
+        ong.conselho_tutelar = request.form.get('conselho_tutelar')
         
         # Contato e Liderança
         ong.presidencia = request.form.get('presidencia')
@@ -223,46 +378,115 @@ def editar_entidade(id_registro):
         ong.proc_atualizacao = request.form.get('proc_atualizacao')
         ong.tipo_de_atendimento = request.form.get('tipo_de_atendimento')
         ong.documento_sede = request.form.get('documento_sede')
+        ong.historico_sei = request.form.get('historico_sei')
+        ong.conselho_tutelar = request.form.get('conselho_tutelar')
         
         db.session.commit()
         return redirect(f'/entidade/{ong.registro}')
         
     return render_template('editar_entidade.html', ong=ong)
         
-def aplicar_filtros_registros(query, termo_busca, filtro_status):
-    """Aplica a busca textual e o filtro de situação numa query de Registro.
-    Usado tanto pela listagem quanto pela exportação em Excel, pra garantir
-    que os dois sempre respeitem exatamente os mesmos filtros."""
+def variantes_data(valor):
+    """Uma data do filtro (AAAA-MM-DD, vinda do campo de data) nas formas em que pode estar salva."""
+    d = converter_para_data(valor)
+    if not d:
+        return [valor]
+    return [d.strftime('%Y-%m-%d'), d.strftime('%d/%m/%Y')]
+
+
+# ------------------------------------------------------------------ zonas de SP
+# A zona não fica salva: é calculada na hora pela subprefeitura (se preenchida) ou pelo CEP.
+# Registros usam a sede da entidade; programas usam o próprio endereço e, se não tiverem
+# CEP/subprefeitura válidos, o da sede.
+
+def _enderecos_entidades():
+    """{registro: (subprefeitura, cep)} de todas as entidades."""
+    return {reg: (sub, cep) for reg, sub, cep in
+            db.session.query(Entidade.registro, Entidade.subprefeitura, Entidade.cep)}
+
+
+def zonas_das_entidades():
+    """{registro: zona} ('' quando não dá para saber)."""
+    return {reg: zona_de(sub, cep) for reg, (sub, cep) in _enderecos_entidades().items()}
+
+
+def zonas_dos_programas():
+    """{rowid do programa: zona} ('' quando não dá para saber)."""
+    sede = _enderecos_entidades()
+    saida = {}
+    for rowid, reg, sub, cep in db.session.query(Servico.rowid, Servico.registro_se,
+                                                 Servico.subprefeitura_se, Servico.cep_se):
+        sub_sede, cep_sede = sede.get(reg, ('', ''))
+        saida[rowid] = zona_de(sub, cep, sub_sede, cep_sede)
+    return saida
+
+
+def normalizar_filtro_zona(valor):
+    """Aceita só as zonas conhecidas (ou SEM_ZONA); qualquer outra coisa = sem filtro."""
+    valor = (valor or '').strip()
+    return valor if valor in ZONAS or valor == 'SEM_ZONA' else ''
+
+
+def _ids_da_zona(mapa, filtro_zona):
+    alvo = '' if filtro_zona == 'SEM_ZONA' else filtro_zona
+    return [chave for chave, zona in mapa.items() if zona == alvo]
+
+
+def aplicar_filtros_registros(query, termo_busca, filtro_status, filtro_cpr=None, filtro_ro=None,
+                              filtro_zona=None):
+    """Aplica a busca textual, o filtro de situação, as datas e a zona numa query de Registro."""
 
     if termo_busca:
-        termo = f"%{termo_busca}%"
+        termo = f"%{termo_busca.strip()}%"
+        termo_data = termo 
+        match_data = re.search(r'(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})', termo_busca)
+        
+        if match_data:
+            dia, mes, ano = match_data.groups()
+            if len(ano) == 2:
+                ano = f"20{ano}"
+            data_formatada = f"{ano}-{mes.zfill(2)}-{dia.zfill(2)}"
+            termo_data = f"%{data_formatada}%"
+
         query = query.filter(
             db.or_(
                 Registro.registro_reg.ilike(termo),
                 Registro.solicitacao.ilike(termo),
                 Registro.processo_fisico.ilike(termo),
-                Registro.data_ro.ilike(termo),
-                Registro.data_do.ilike(termo),
-                Registro.vencimento.ilike(termo),
                 Registro.resolucao.ilike(termo),
                 Registro.validade.ilike(termo),
-                Registro.cpr.ilike(termo)
+                Registro.data_ro.ilike(termo_data),
+                Registro.vencimento.ilike(termo_data),
+                Registro.data_do.ilike(termo_data),
+                Registro.cpr.ilike(termo_data),
+                Registro.protocolo.ilike(termo_data)
             )
         )
 
     if filtro_status == 'A_VENCER':
         hoje = datetime.now().strftime('%Y-%m-%d')
         daqui_90_dias = (datetime.now() + timedelta(days=90)).strftime('%Y-%m-%d')
-
         query = query.filter(
             Registro.vencimento >= hoje,
             Registro.vencimento <= daqui_90_dias
         )
-
         query = query.order_by(Registro.vencimento.asc())
-
     elif filtro_status:
         query = query.filter(Registro.situacao.ilike(filtro_status))
+
+    # Filtro exclusivo de CPR
+    if filtro_cpr:
+        query = query.filter(Registro.cpr == filtro_cpr)
+        
+    # === NOVO: FILTRO EXCLUSIVO DE DATA RO ===
+    if filtro_ro:
+        # Aceita a data salva como AAAA-MM-DD ou DD/MM/AAAA (registros antigos)
+        query = query.filter(Registro.data_ro.in_(variantes_data(filtro_ro)))
+    # =========================================
+
+    if filtro_zona:
+        query = query.filter(Registro.registro_reg.in_(
+            _ids_da_zona(zonas_das_entidades(), filtro_zona)))
 
     if filtro_status != 'A_VENCER':
         query = query.order_by(text('rowid DESC'))
@@ -270,32 +494,39 @@ def aplicar_filtros_registros(query, termo_busca, filtro_status):
     return query
 
 @app.route('/registros')
-
 def listar_registros():
-
     termo_busca = request.args.get('busca', '')
     filtro_status = request.args.get('status', '')
+    filtro_cpr = request.args.get('data_cpr', '') 
+    filtro_ro = request.args.get('data_ro', '') # NOVO CAPTURADOR
+    filtro_zona = normalizar_filtro_zona(request.args.get('zona'))
     pagina_atual = request.args.get('page', 1, type=int)
-    query = aplicar_filtros_registros(Registro.query, termo_busca, filtro_status)
+    
+    # Repassando os dois filtros de data e a zona
+    query = aplicar_filtros_registros(Registro.query, termo_busca, filtro_status, filtro_cpr, filtro_ro,
+                                      filtro_zona)
     paginacao = query.paginate(page=pagina_atual, per_page=20, error_out=False)
 
     hoje = datetime.now().strftime('%Y-%m-%d')
     daqui_90_dias = (datetime.now() + timedelta(days=90)).strftime('%Y-%m-%d')
 
-    return render_template('registros.html', registros=paginacao, busca=termo_busca, status=filtro_status, hoje=hoje, daqui_90_dias=daqui_90_dias)
+    # Enviando as duas variáveis de data para a tela
+    return render_template('registros.html', registros=paginacao, busca=termo_busca, status=filtro_status, data_cpr=filtro_cpr, data_ro=filtro_ro, hoje=hoje, daqui_90_dias=daqui_90_dias,
+                           zona=filtro_zona, zonas=ZONAS)
 
 @app.route('/registros/exportar-excel')
-
 def exportar_registros_excel():
-    """Exporta pra Excel os registros que batem com os filtros atuais da tela
-    (mesma busca e situação da URL), já cruzando com os dados da entidade
-    correspondente (nome, e-mail, CNPJ etc)."""
-
     termo_busca = request.args.get('busca', '')
     filtro_status = request.args.get('status', '')
+    filtro_cpr = request.args.get('data_cpr', '')
+    filtro_ro = request.args.get('data_ro', '')
+    filtro_zona = normalizar_filtro_zona(request.args.get('zona'))
 
-    query = aplicar_filtros_registros(Registro.query, termo_busca, filtro_status)
+    # Repassando o filtro_cpr e a zona para a exportação
+    query = aplicar_filtros_registros(Registro.query, termo_busca, filtro_status, filtro_cpr, filtro_ro,
+                                      filtro_zona)
     registros_filtrados = query.all()
+    zonas = zonas_das_entidades()
 
     linhas = []
 
@@ -323,12 +554,13 @@ def exportar_registros_excel():
             'Telefone 1': ong.telefone1 if ong else '',
             'Telefone 2': ong.telefone2 if ong else '',
             'Celular': ong.cel if ong else '',
+            'Zona': zonas.get(reg.registro_reg, ''),
         })
 
     colunas = ['Registro', 'Situação', 'Data RO', 'Vencimento', 'Data DO', 'Solicitação',
                'Processo Físico', 'Resolução', 'Validade', 'CPR', 'Protocolo', 'Observações',
                'Nome da Entidade', 'Sigla', 'CNPJ', 'Presidência', 'E-mail',
-               'Telefone 1', 'Telefone 2', 'Celular']
+               'Telefone 1', 'Telefone 2', 'Celular', 'Zona']
 
     df = pd.DataFrame(linhas, columns=colunas)
     output = io.BytesIO()
@@ -338,22 +570,371 @@ def exportar_registros_excel():
 
     return send_file(output, download_name='Registros_Filtrados.xlsx', as_attachment=True)
 
-def aplicar_filtros_servicos(query, termo_busca, filtro_status):
-    """Aplica a busca textual e o filtro de situação numa query de Servico."""
+@app.route('/servicos/exportar-tabela-ro')
+def exportar_tabela_ro():
+    termo_busca = request.args.get('q', '').strip()
+    data_ro_escolhida = converter_para_data(request.args.get('data_ro', '').strip())
+
+    if data_ro_escolhida:
+        # Data de RO escolhida: pega os programas com essa data em QUALQUER situação.
+        # (No dia da RO o sistema já passa os programas de AGUARDANDO RO para ATIVO,
+        # então filtrar só por AGUARDANDO RO deixaria a tabela vazia.)
+        filtro_status = request.args.get('status', '').strip()
+        if filtro_status.upper() == 'A_VENCER':
+            filtro_status = ''
+        query = aplicar_filtros_servicos(Servico.query, termo_busca, filtro_status)
+        # Compara como data (não como texto), para pegar também datas salvas em outro formato
+        servicos_filtrados = [s for s in query.all() if converter_para_data(s.data_ro_se) == data_ro_escolhida]
+    else:
+        # Sem data: comportamento de sempre, só os programas que estão 'AGUARDANDO RO'
+        query = aplicar_filtros_servicos(Servico.query, termo_busca, 'AGUARDANDO RO')
+        servicos_filtrados = query.all()
+
+    # Ordena do registro mais antigo para o mais novo (e por ID do programa dentro da mesma OSC)
+    servicos_filtrados.sort(
+        key=lambda s: (
+            chave_ordenacao_registro(s.registro_se),
+            (s.id_programa or '').strip().upper(),
+            s.rowid or 0,
+        )
+    )
+
+    # Agrupa os serviços pelo número do registro (mantendo a ordem cronológica)
+    grupos = {}
+    for serv in servicos_filtrados:
+        reg = serv.registro_se or "S/N"
+        if reg not in grupos:
+            grupos[reg] = []
+        grupos[reg].append(serv)
+
+    # Cria o arquivo Excel em branco
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tabela RO"
+
+    # --- INÍCIO: CONFIGURAÇÕES FORÇADAS DE IMPRESSÃO / PDF ---
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE # Folha deitada
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4 # Papel A4
+    ws.page_setup.fitToPage = True
+    ws.page_setup.fitToHeight = 0  # 0 significa que a altura é livre (pode ter várias páginas)
+    ws.page_setup.fitToWidth = 1   # Força todas as colunas a caberem na largura de 1 folha
+    
+    ws.print_options.horizontalCentered = True # Centraliza no meio da folha
+    ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.4, bottom=0.4, header=0.2, footer=0.2) # margens estreitas: menos branco ao redor da tabela
+    ws.print_title_rows = '2:2' # Só o cabeçalho azul (linha 2) repete; o título+logo (linha 1) fica só na 1ª página
+    # --- FIM: CONFIGURAÇÕES FORÇADAS DE IMPRESSÃO / PDF ---
+
+    # --- CONFIGURAÇÃO DE ESTÉTICA ---
+    font_titulo = Font(name="Arial", size=40, bold=True)
+    font_cabecalho = Font(name="Arial", size=36, bold=True)
+    font_texto = Font(name="Arial", size=36)
+    
+    # Cor Azul Escuro Padrão
+    fill_cabecalho = PatternFill(start_color="FF9BC2E6", end_color="FF9BC2E6", fill_type="solid")
+    align_centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    borda_fina = Border(left=Side(style='thin'), right=Side(style='thin'), 
+                        top=Side(style='thin'), bottom=Side(style='thin'))
+
+    # Larguras EXATAS das colunas do seu modelo
+    ws.column_dimensions['A'].width = 44.5
+    ws.column_dimensions['B'].width = 240.5
+    ws.column_dimensions['C'].width = 42.5
+    ws.column_dimensions['D'].width = 106.1
+    ws.column_dimensions['E'].width = 255.5
+    ws.column_dimensions['F'].width = 66.0
+    ws.column_dimensions['G'].width = 91.3
+
+    data_ro_str = datetime.now().strftime('%d.%m.%Y') # Fallback caso a lista esteja vazia
+    if data_ro_escolhida:
+        data_ro_str = data_ro_escolhida.strftime('%d.%m.%Y')
+    elif servicos_filtrados and servicos_filtrados[0].data_ro_se:
+        try:
+            data_obj = datetime.strptime(str(servicos_filtrados[0].data_ro_se)[:10], '%Y-%m-%d')
+            data_ro_str = data_obj.strftime('%d.%m.%Y')
+        except Exception:
+            pass
+
+    # --- LINHA 1: Título Geral Mesclado ---
+    ws.merge_cells('A1:G1')
+    c1 = ws['A1']
+    c1.value = f"Tabela de Programas - RO {data_ro_str}"
+    c1.font = font_titulo
+    c1.alignment = align_centro
+    ws.row_dimensions[1].height = 218.25
+
+    inserir_logo_planilha(ws, nome_arquivo="logo_ro.jpg", altura_linha_pt=218.25, ultima_col="G")
+
+    # --- LINHA 2: Cabeçalhos Azuis ---
+    cabecalhos = ['Nº REGISTRO', 'RAZÃO SOCIAL', 'ID', 'REGIME DE ATENDIMENTO', 'SERVIÇO - PROGRAMA', 'VALIDADE', 'RESOLUÇÃO']
+    ws.append(cabecalhos)
+    ws.row_dimensions[2].height = 140.25
+
+    for col_idx in range(1, 8):
+        cell = ws.cell(row=2, column=col_idx)
+        cell.font = font_cabecalho
+        cell.fill = fill_cabecalho
+        cell.alignment = align_centro
+        cell.border = borda_fina
+
+    # Lógica para traduzir as datas no formato "04 (QUATRO) ANOS"
+    def calcular_validade(data_ro, vencimento):
+        if data_ro and vencimento:
+            try:
+                ro = datetime.strptime(str(data_ro)[:10], '%Y-%m-%d')
+                venc = datetime.strptime(str(vencimento)[:10], '%Y-%m-%d')
+                anos = round((venc - ro).days / 365.25)
+                if anos == 2: return "02 (DOIS) ANOS"
+                elif anos == 4: return "04 (QUATRO) ANOS"
+                elif anos == 1: return "01 (UM) ANO"
+                elif anos == 3: return "03 (TRÊS) ANOS"
+                elif anos == 5: return "05 (CINCO) ANOS"
+                else: return f"{anos:02d} ANOS"
+            except:
+                pass
+        return ""
+
+    # --- CORPO DA TABELA ---
+    linha_atual = 3
+    for reg, servicos_grupo in grupos.items():
+        linha_inicio = linha_atual
+        ong = Entidade.query.filter_by(registro=reg).first()
+        razao_social = ong.nome_ong if ong else ""
+
+        for serv in servicos_grupo:
+            validade_str = calcular_validade(serv.data_ro_se, serv.vencimento_prog_se)
+            
+            ws.cell(row=linha_atual, column=1, value=reg)
+            ws.cell(row=linha_atual, column=2, value=razao_social)
+            ws.cell(row=linha_atual, column=3, value=serv.id_programa)
+            ws.cell(row=linha_atual, column=4, value=serv.regime_atendimento)
+            ws.cell(row=linha_atual, column=5, value=serv.servico_programa)
+            ws.cell(row=linha_atual, column=6, value=validade_str)
+            ws.cell(row=linha_atual, column=7, value=serv.resolucao_se)
+
+            ws.row_dimensions[linha_atual].height = 142.5
+
+            # Aplica bordas, fontes e alinhamento em cada célula preenchida
+            for col_idx in range(1, 8):
+                cell = ws.cell(row=linha_atual, column=col_idx)
+                cell.font = font_texto
+                cell.alignment = align_centro
+                cell.border = borda_fina
+            
+            linha_atual += 1
+
+        # MÁGICA: Se a mesma OSC tem vários programas, mescla as células do Registro e Razão Social
+        if len(servicos_grupo) > 1:
+            linha_fim = linha_atual - 1
+            ws.merge_cells(start_row=linha_inicio, start_column=1, end_row=linha_fim, end_column=1)
+            ws.merge_cells(start_row=linha_inicio, start_column=2, end_row=linha_fim, end_column=2)
+
+    # Devolve a planilha formatada para o navegador baixar
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return send_file(output, download_name=f'TABELA_RO_{data_ro_str}.xlsx', as_attachment=True)
+
+@app.route('/registros/exportar-tabela-ro')
+def exportar_tabela_registros_ro():
+    termo_busca = request.args.get('busca', '').strip()
+    data_ro_escolhida = converter_para_data(request.args.get('data_ro', '').strip())
+
+    if data_ro_escolhida:
+        # Data de RO escolhida: registros com essa data em qualquer situação
+        # (no dia da RO eles já passaram de AGUARDANDO RO para ATIVO)
+        filtro_status = request.args.get('status', '').strip()
+        if filtro_status.upper() == 'A_VENCER':
+            filtro_status = ''
+        query = aplicar_filtros_registros(Registro.query, termo_busca, filtro_status)
+        registros_filtrados = [r for r in query.all() if converter_para_data(r.data_ro) == data_ro_escolhida]
+    else:
+        # Sem data: comportamento de sempre, só os registros que estão 'AGUARDANDO RO'
+        query = aplicar_filtros_registros(Registro.query, termo_busca, 'AGUARDANDO RO')
+        registros_filtrados = query.all()
+
+    # Ordena do registro mais antigo para o mais novo
+    registros_filtrados.sort(
+        key=lambda r: (
+            chave_ordenacao_registro(r.registro_reg),
+            r.id or 0,
+        )
+    )
+
+    # Cria o arquivo Excel em branco
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tabela Registros RO"
+
+    # --- INÍCIO: CONFIGURAÇÕES FORÇADAS DE IMPRESSÃO / PDF ---
+    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToPage = True
+    ws.page_setup.fitToHeight = 0
+    ws.page_setup.fitToWidth = 1
+    
+    ws.print_options.horizontalCentered = True
+    ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.4, bottom=0.4, header=0.2, footer=0.2) # margens estreitas: menos branco ao redor da tabela
+    ws.print_title_rows = '2:2'
+    # --- FIM: CONFIGURAÇÕES FORÇADAS DE IMPRESSÃO / PDF ---
+
+    # --- CONFIGURAÇÃO DE ESTÉTICA ---
+    font_titulo = Font(name="Arial", size=40, bold=True)
+    font_cabecalho = Font(name="Arial", size=36, bold=True)
+    font_texto = Font(name="Arial", size=36)
+    
+    fill_cabecalho = PatternFill(start_color="FF9BC2E6", end_color="FF9BC2E6", fill_type="solid")
+    align_centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    borda_fina = Border(left=Side(style='thin'), right=Side(style='thin'), 
+                        top=Side(style='thin'), bottom=Side(style='thin'))
+
+    # Larguras das colunas adaptadas para o padrão do PDF de registros
+    ws.column_dimensions['A'].width = 44.5
+    ws.column_dimensions['B'].width = 240.5
+    ws.column_dimensions['C'].width = 106.1
+    ws.column_dimensions['D'].width = 150.0
+
+    data_ro_str = datetime.now().strftime('%d.%m.%Y') # Fallback de segurança
+    if data_ro_escolhida:
+        data_ro_str = data_ro_escolhida.strftime('%d.%m.%Y')
+    elif registros_filtrados and registros_filtrados[0].data_ro:
+        try:
+            data_obj = datetime.strptime(str(registros_filtrados[0].data_ro)[:10], '%Y-%m-%d')
+            data_ro_str = data_obj.strftime('%d.%m.%Y')
+        except Exception:
+            pass
+
+    # --- LINHA 1: Título Geral Mesclado ---
+    ws.merge_cells('A1:D1')
+    c1 = ws['A1']
+    c1.value = f"Tabela de Registros - RO {data_ro_str}"
+    c1.font = font_titulo
+    c1.alignment = align_centro
+    ws.row_dimensions[1].height = 218.25
+
+    inserir_logo_planilha(ws, nome_arquivo="logo_ro.jpg", altura_linha_pt=218.25, ultima_col="D")
+
+    # --- LINHA 2: Cabeçalhos Azuis ---
+    cabecalhos = ['Nº REGISTRO', 'RAZÃO SOCIAL', 'Validade', 'Resolução']
+    ws.append(cabecalhos)
+    ws.row_dimensions[2].height = 140.25
+
+    for col_idx in range(1, 5):
+        cell = ws.cell(row=2, column=col_idx)
+        cell.font = font_cabecalho
+        cell.fill = fill_cabecalho
+        cell.alignment = align_centro
+        cell.border = borda_fina
+
+    # Lógica de cálculo de datas
+    def calcular_validade(data_ro, vencimento):
+        if data_ro and vencimento:
+            try:
+                ro = datetime.strptime(str(data_ro)[:10], '%Y-%m-%d')
+                venc = datetime.strptime(str(vencimento)[:10], '%Y-%m-%d')
+                anos = round((venc - ro).days / 365.25)
+                if anos == 2: return "02 (DOIS) ANOS"
+                elif anos == 4: return "04 (QUATRO) ANOS"
+                elif anos == 1: return "01 (UM) ANO"
+                elif anos == 3: return "03 (TRÊS) ANOS"
+                elif anos == 5: return "05 (CINCO) ANOS"
+                else: return f"{anos:02d} ANOS"
+            except:
+                pass
+        return ""
+
+    # --- CORPO DA TABELA ---
+    linha_atual = 3
+    for reg in registros_filtrados:
+        ong = Entidade.query.filter_by(registro=reg.registro_reg).first()
+        razao_social = ong.nome_ong if ong else ""
+        
+        validade_str = calcular_validade(reg.data_ro, reg.vencimento)
+        
+        ws.cell(row=linha_atual, column=1, value=reg.registro_reg)
+        ws.cell(row=linha_atual, column=2, value=razao_social)
+        ws.cell(row=linha_atual, column=3, value=validade_str)
+        ws.cell(row=linha_atual, column=4, value=reg.resolucao)
+
+        ws.row_dimensions[linha_atual].height = 142.5
+
+        for col_idx in range(1, 5):
+            cell = ws.cell(row=linha_atual, column=col_idx)
+            cell.font = font_texto
+            cell.alignment = align_centro
+            cell.border = borda_fina
+        
+        linha_atual += 1
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+
+    return send_file(output, download_name=f'TABELA_REGISTROS_RO_{data_ro_str}.xlsx', as_attachment=True)
+
+@app.route('/registros/relatorio-ativos-conselho')
+def relatorio_ativos_conselho():
+    # Procura apenas os registos com a situação ATIVO
+    registros_ativos = Registro.query.filter(Registro.situacao.ilike('ATIVO')).all()
+    
+    agrupado = {}
+    
+    for reg in registros_ativos:
+        ong = Entidade.query.filter_by(registro=reg.registro_reg).first()
+        if ong:
+            # Se a ONG não tiver conselho, vai para uma lista de 'NÃO INFORMADO'
+            conselho = ong.conselho_tutelar if ong.conselho_tutelar else "NÃO INFORMADO"
+            conselho = conselho.upper().strip()
+            
+            if conselho not in agrupado:
+                agrupado[conselho] = []
+                
+            agrupado[conselho].append({
+                'registro': ong.registro,
+                'nome_ong': ong.nome_ong,
+                'cnpj': ong.cnpj,
+                'vencimento': reg.vencimento,
+                'resolucao': reg.resolucao
+            })
+            
+    # Ordena os Conselhos por ordem alfabética e, dentro deles, as ONGs por nome
+    agrupado_ordenado = {
+        k: sorted(v, key=lambda x: (x['nome_ong'] or '')) 
+        for k, v in sorted(agrupado.items())
+    }
+    
+    hoje_str = datetime.now().strftime('%d de %B de %Y')
+    
+    return render_template('relatorio_ativos_conselho.html', 
+                           agrupado=agrupado_ordenado, 
+                           hoje=hoje_str)
+
+def aplicar_filtros_servicos(query, termo_busca, filtro_status, filtro_ro=None, filtro_cpr=None,
+                             filtro_zona=None):
+    """Aplica a busca textual, o filtro de situação e o filtro de data numa query de Servico."""
     if termo_busca:
         busca_formatada = f"%{termo_busca}%"
+        busca_cnpj = busca_formatada
+        busca_registro = busca_formatada
+        
+        numeros_busca = re.sub(r'\D', '', termo_busca)
+        if len(numeros_busca) == 14:
+            busca_cnpj = f"%{numeros_busca[:2]}.{numeros_busca[2:5]}.{numeros_busca[5:8]}/{numeros_busca[8:12]}-{numeros_busca[12:]}%"
+        elif 4 <= len(numeros_busca) <= 7:
+            busca_registro = f"%{numeros_busca[:-2]}/{numeros_busca[-2:]}%"
+
         query = query.filter(
             or_(
                 Servico.registro_se.ilike(busca_formatada),
+                Servico.registro_se.ilike(busca_registro), 
                 Servico.servico_programa.ilike(busca_formatada),
-                Servico.cnpj_prog.ilike(busca_formatada),
+                Servico.cnpj_prog.ilike(busca_cnpj),
                 Servico.processo_sei_prog.ilike(busca_formatada),
                 Servico.resolucao_se.ilike(busca_formatada),
                 Servico.situacao_se.ilike(busca_formatada)
             )
         )
 
-    # Lógica do filtro de situação (igual a de registros)
     if filtro_status == 'A_VENCER':
         hoje = datetime.now().strftime('%Y-%m-%d')
         daqui_90_dias = (datetime.now() + timedelta(days=90)).strftime('%Y-%m-%d')
@@ -367,6 +948,16 @@ def aplicar_filtros_servicos(query, termo_busca, filtro_status):
     elif filtro_status:
         query = query.filter(Servico.situacao_se.ilike(filtro_status))
 
+    if filtro_ro:
+        # Aceita a data salva como AAAA-MM-DD ou DD/MM/AAAA (registros antigos)
+        query = query.filter(Servico.data_ro_se.in_(variantes_data(filtro_ro)))
+    
+    if filtro_cpr:
+        query = query.filter(Servico.cpr_se == filtro_cpr)
+
+    if filtro_zona:
+        query = query.filter(Servico.rowid.in_(_ids_da_zona(zonas_dos_programas(), filtro_zona)))
+
     if filtro_status != 'A_VENCER':
         query = query.order_by(Servico.rowid.desc())
 
@@ -375,32 +966,68 @@ def aplicar_filtros_servicos(query, termo_busca, filtro_status):
 @app.route('/servicos')
 def listar_servicos():
     termo_busca = request.args.get('q', '').strip()
-    filtro_status = request.args.get('status', '') # NOVO PARÂMETRO
+    filtro_status = request.args.get('status', '') 
+    filtro_ro = request.args.get('data_ro', '') 
+    filtro_cpr = request.args.get('data_cpr', '') 
+    filtro_zona = normalizar_filtro_zona(request.args.get('zona'))
     page = request.args.get('page', 1, type=int)
     
-    # Aplica os dois filtros
-    query = aplicar_filtros_servicos(Servico.query, termo_busca, filtro_status)
+    # 1. Aplica todos os filtros (inclusive os dois de data e a zona)
+    query = aplicar_filtros_servicos(Servico.query, termo_busca, filtro_status, filtro_ro, filtro_cpr,
+                                     filtro_zona)
     servicos = query.paginate(page=page, per_page=20)
 
+    # 2. DEFINIÇÃO DA VARIÁVEL QUE ESTAVA FALTANDO
     registro_exato = None
+    
+    # 3. Lógica para o botão de "Excluir Selecionados" (busca exata)
     if termo_busca:
-        ong_existe = Entidade.query.filter_by(registro=termo_busca).first()
+        termo_registro = termo_busca
+        numeros = re.sub(r'\D', '', termo_busca)
+        
+        if 4 <= len(numeros) <= 7:
+            termo_registro = f"{numeros[:-2]}/{numeros[-2:]}"
+            
+        ong_existe = Entidade.query.filter(
+            db.or_(
+                Entidade.registro == termo_busca,
+                Entidade.registro == termo_registro
+            )
+        ).first()
+        
         if ong_existe:
-            registro_exato = termo_busca
+            registro_exato = ong_existe.registro
 
+    # 4. Datas para a bolinha de "A Vencer"
     hoje = datetime.now().strftime('%Y-%m-%d')
     daqui_90_dias = (datetime.now() + timedelta(days=90)).strftime('%Y-%m-%d')
 
-    return render_template('servicos.html', servicos=servicos, termo_busca=termo_busca, registro_exato=registro_exato, hoje=hoje, daqui_90_dias=daqui_90_dias, status=filtro_status)
+    # 5. Renderiza a tela enviando tudo
+    return render_template('servicos.html', 
+                           servicos=servicos, 
+                           termo_busca=termo_busca, 
+                           registro_exato=registro_exato, 
+                           hoje=hoje, 
+                           daqui_90_dias=daqui_90_dias, 
+                           status=filtro_status, 
+                           data_ro=filtro_ro, 
+                           data_cpr=filtro_cpr,
+                           zona=filtro_zona,
+                           zonas=ZONAS)
 
 @app.route('/servicos/exportar-excel')
 def exportar_servicos_excel():
     """Exporta pra Excel cruzando com os filtros aplicados."""
     termo_busca = request.args.get('q', '').strip()
     filtro_status = request.args.get('status', '') 
+    filtro_ro = request.args.get('data_ro', '')
+    filtro_cpr = request.args.get('data_cpr', '')
+    filtro_zona = normalizar_filtro_zona(request.args.get('zona'))
 
-    query = aplicar_filtros_servicos(Servico.query, termo_busca, filtro_status)
+    query = aplicar_filtros_servicos(Servico.query, termo_busca, filtro_status, filtro_ro, filtro_cpr,
+                                     filtro_zona)
     servicos_filtrados = query.all()
+    zonas = zonas_dos_programas()
 
     linhas = []
     for serv in servicos_filtrados:
@@ -432,11 +1059,12 @@ def exportar_servicos_excel():
             'Sigla': ong.sigla if ong else '',
             'E-mail': ong.email if ong else '',
             'Presidência': ong.presidencia if ong else '',
+            'Zona': zonas.get(serv.rowid, ''),
         })
     colunas = ['Registro', 'Programa/Serviço', 'Tipo', 'Situação', 'CNPJ do Programa',
                'Regime de Atendimento', 'Nº de Atendidos', 'Faixa Etária', 'Resolução',
                'Processo SEI', 'Data RO', 'Data D.O.', 'Vencimento', 'Protocolo',
-               'Telefone', 'Celular', 'Nome da Entidade', 'Sigla', 'E-mail', 'Presidência']
+               'Telefone', 'Celular', 'Nome da Entidade', 'Sigla', 'E-mail', 'Presidência', 'Zona']
     df = pd.DataFrame(linhas, columns=colunas)
 
     output = io.BytesIO()
@@ -605,11 +1233,20 @@ def converter_para_data(valor_data):
         except Exception:
             return None
 
+    # Tenta ler formato brasileiro (DD/MM/AAAA)
+    match = re.search(r'(\d{2})/(\d{2})/(\d{4})', valor_str)
+    if match:
+        try:
+            return datetime.strptime(valor_str, '%d/%m/%Y').date()
+        except Exception:
+            pass
+
     try:
         segundos = int(valor_str) / 1000.0
         return date.fromtimestamp(segundos)
     except Exception:
         return None
+
 
 @app.template_filter('data_input')
 def data_input(valor):
@@ -619,9 +1256,17 @@ def data_input(valor):
     
     valor_str = str(valor).strip()
     
+    # Se já estiver no formato do banco/HTML (AAAA-MM-DD)
     if '-' in valor_str and len(valor_str) == 10:
         return valor_str
         
+    # Tenta ler formato brasileiro (DD/MM/AAAA) e inverte para o HTML (AAAA-MM-DD)
+    match = re.search(r'(\d{2})/(\d{2})/(\d{4})', valor_str)
+    if match:
+        dia, mes, ano = match.groups()
+        return f"{ano}-{mes}-{dia}"
+        
+    # Tenta ler milissegundos antigos
     try:
         segundos = int(valor_str) / 1000.0
         return datetime.fromtimestamp(segundos).strftime('%Y-%m-%d')
@@ -717,70 +1362,49 @@ def atualizar_status_temporal_servicos():
     teve_alteracao = False
     
     for serv in todos_servicos:
-        # Se o serviço for nulo ou não tiver um identificador válido, pula
         if not serv or not serv.rowid:
             continue
                 
+        # 1. Puxa as datas convertidas
         d_ro = converter_para_data(serv.data_ro_se)
         d_ven = converter_para_data(serv.vencimento_prog_se)
         d_do = converter_para_data(serv.data_do_se) 
         
-        # Variáveis provisórias para segurar as datas
-        nova_ro = serv.data_ro_se
-        nova_ven = serv.vencimento_prog_se
-        nova_do = serv.data_do_se
-        
+        # 2. Arruma formatos antigos (se houver) diretamente no objeto
         if d_ro and str(serv.data_ro_se).isdigit():
-            nova_ro = d_ro.strftime('%Y-%m-%d')
-                
-        if d_ven and str(serv.vencimento_prog_se).isdigit():
-            nova_ven = d_ven.strftime('%Y-%m-%d')
-                
-        if d_do and str(serv.data_do_se).isdigit():
-            nova_do = d_do.strftime('%Y-%m-%d')
-
-        # Calcula a situação comparando com a data de hoje
-        nova_situacao = serv.situacao_se
-        if d_ro and d_ven:
-            if hoje < d_ro:
-                nova_situacao = "AGUARDANDO RO"
-            elif d_ro <= hoje <= d_ven:
-                nova_situacao = "ATIVO"
-            elif hoje > d_ven:
-                nova_situacao = "VENCIDO"
-                
-        # Se houve QUALQUER mudança (na situação ou formatação da data), injetamos SQL direto
-        if (nova_situacao != serv.situacao_se or 
-            nova_ro != serv.data_ro_se or 
-            nova_ven != serv.vencimento_prog_se or 
-            nova_do != serv.data_do_se):
-            
-            # Comando de atualização direto no banco, ignorando bugs de rastreamento do SQLAlchemy
-            db.session.execute(
-                text("""
-                    UPDATE servicos 
-                    SET situacao_se = :sit, 
-                        data_ro_se = :ro, 
-                        vencimento_prog_se = :ven, 
-                        data_do_se = :do 
-                    WHERE rowid = :rid
-                """),
-                {
-                    "sit": nova_situacao,
-                    "ro": nova_ro,
-                    "ven": nova_ven,
-                    "do": nova_do,
-                    "rid": int(serv.rowid)
-                }
-            )
+            serv.data_ro_se = d_ro.strftime('%Y-%m-%d')
             teve_alteracao = True
                 
+        if d_ven and str(serv.vencimento_prog_se).isdigit():
+            serv.vencimento_prog_se = d_ven.strftime('%Y-%m-%d')
+            teve_alteracao = True
+            
+        if d_do and str(serv.data_do_se).isdigit():
+            serv.data_do_se = d_do.strftime('%Y-%m-%d')
+            teve_alteracao = True
+
+        # 3. Calcula a situação do serviço
+        nova_situacao = serv.situacao_se
+        
+        if d_ven and hoje > d_ven:
+            nova_situacao = "VENCIDO"
+        elif d_ro and hoje < d_ro:
+            nova_situacao = "AGUARDANDO RO"
+        elif d_ro and d_ven and d_ro <= hoje <= d_ven:
+            nova_situacao = "ATIVO"
+                
+        # 4. Salva a nova situação de forma natural e rastreável pelo sistema
+        if serv.situacao_se != nova_situacao:
+            serv.situacao_se = nova_situacao
+            teve_alteracao = True
+                
+    # 5. Efetiva todas as mudanças de uma vez no banco
     if teve_alteracao:
         try:
             db.session.commit()
         except Exception as e:
             db.session.rollback()
-            print(f"Erro no commit de serviços (SQL direto): {e}")
+            print(f"Erro no commit de serviços (via ORM): {e}")
 
 @app.before_request
 def rodar_automacoes_background():
@@ -815,6 +1439,11 @@ def nova_entidade():
             processo_sei=request.form.get('processo_sei'),
             proc_atualizacao=request.form.get('proc_atualizacao'),
             tipo_de_atendimento=request.form.get('tipo_de_atendimento'),
+            rua=request.form.get('rua'),
+            bairro=request.form.get('bairro'),
+            distrito=request.form.get('distrito'),
+            subprefeitura=request.form.get('subprefeitura'),
+            conselho_tutelar=request.form.get('conselho_tutelar'),
             documento_sede=request.form.get('documento_sede')
         )
         
@@ -834,12 +1463,20 @@ def novo_programa():
         entidade_valida = Entidade.query.filter_by(registro=registro_digitado).first()
         
         if not entidade_valida and registro_digitado:
+            if request.args.get('modo') == 'lote':
+                return jsonify({'ok': False, 'erro': 'O número de registro digitado não pertence a nenhuma entidade cadastrada!'}), 400
             entidades = Entidade.query.order_by(text('rowid DESC')).all()
-            return render_template('novo_programa.html', entidades=entidades, erro="Erro: O número de registro digitado não pertence a nenhuma entidade cadastrada!")
+            return render_template('novo_programa.html', entidades=entidades, erro="Erro: O número de registro digitado não pertence a nenhuma entidade cadastrada!", **listas_territorio())
+
+        # ID automático garantido no servidor: se o campo vier vazio (ex.: "Salvar e Adicionar Outro"),
+        # calcula a próxima letra na hora de gravar, já contando os programas salvos antes.
+        id_programa = (request.form.get('id_programa') or '').strip()
+        if not id_programa and entidade_valida:
+            id_programa = calcular_proximo_id_alfabetico(registro_digitado)
             
         novo_prog = Servico(
             registro_se=registro_digitado,
-            id_programa=request.form.get('id_programa'),
+            id_programa=id_programa,
             controle_se=request.form.get('controle_se', ''),
             cnpj_prog=request.form.get('cnpj_prog'),
             servico_programa=request.form.get('servico_programa'),
@@ -869,15 +1506,22 @@ def novo_programa():
             pag_do_se=request.form.get('pag_do_se'),
             protocolo_se=request.form.get('protocolo_se'),
             cpr_se=request.form.get('cpr_se'),
-            situacao_se=request.form.get('situacao_se', 'ATIVO')
+            situacao_se=request.form.get('situacao_se', 'ATIVO'),
+            **territorio_do_form(request.form)
         )
         
         db.session.add(novo_prog)
         db.session.commit()
+
+        if request.args.get('modo') == 'lote':
+            # A tela usa isto para mostrar o ID gravado e já deixar o próximo no campo
+            return jsonify({'ok': True, 'id_salvo': novo_prog.id_programa,
+                            'proximo_id': calcular_proximo_id_alfabetico(registro_digitado)}), 200
+
         return redirect('/servicos')
         
     entidades = Entidade.query.order_by(text('rowid DESC')).all()
-    return render_template('novo_programa.html', entidades=entidades)
+    return render_template('novo_programa.html', entidades=entidades, **listas_territorio())
 
 @app.route('/programa/<int:id_linha>/editar', methods=['GET', 'POST'])
 def editar_programa(id_linha):
@@ -918,6 +1562,8 @@ def editar_programa(id_linha):
         prog.data_ro_se = request.form.get('data_ro_se')
         prog.vencimento_prog_se = request.form.get('vencimento_prog_se')
         prog.data_do_se = request.form.get('data_do_se')
+        for campo, valor in territorio_do_form(request.form).items():
+            setattr(prog, campo, valor)
         
         db.session.commit()
         
@@ -926,7 +1572,7 @@ def editar_programa(id_linha):
     ong = Entidade.query.filter_by(registro=prog.registro_se).first()
     entidades = Entidade.query.order_by(text('rowid DESC')).all()
     
-    return render_template('editar_programa.html', prog=prog, ong=ong, entidades=entidades)
+    return render_template('editar_programa.html', prog=prog, ong=ong, entidades=entidades, **listas_territorio())
 
 @app.route('/servicos/<int:id_linha>')
 def detalhe_programa(id_linha):
@@ -955,134 +1601,150 @@ def excluir_programa(id_linha):
             
     return redirect('/servicos')
 
+# ==========================================
+# TERRITÓRIO (endereço -> distrito / subprefeitura / conselho tutelar)
+# ==========================================
+# Princípio: o território é decidido no CADASTRO e fica salvo. O certificado só lê
+# o que está salvo. A API e a tabela territorios_sp servem para completar campos
+# vazios, e mesmo assim só quando o casamento é exato e sem ambiguidade.
+
+@lru_cache(maxsize=4096)
+def _consultar_cep_api(cep8):
+    resposta = requests.get(f"https://brasilapi.com.br/api/cep/v1/{cep8}", timeout=5)
+    resposta.raise_for_status()          # erro não entra no cache
+    dados = resposta.json()
+    return (dados.get('street') or '', dados.get('neighborhood') or '')
+
+
+def consultar_cep(cep):
+    """(rua, bairro) de um CEP pela BrasilAPI, com cache. Nunca levanta exceção."""
+    cep8 = limpar_cep(cep)
+    if not cep8:
+        return '', ''
+    try:
+        return _consultar_cep_api(cep8)
+    except Exception as e:
+        print(f"Erro ao consultar CEP {cep8}: {e}")
+        return '', ''
+
+
+def carregar_indice_territorios():
+    linhas = db.session.query(TerritorioSP.bairro, TerritorioSP.distrito,
+                              TerritorioSP.subprefeitura, TerritorioSP.conselho).all()
+    return IndiceTerritorios(linhas)
+
+
+def carregar_referencia_ceps():
+    """CEPs de entidades e programas com território completo salvo.
+    Usados para desempatar bairros de mesmo nome em lugares diferentes."""
+    linhas = db.session.query(Entidade.cep, Entidade.distrito, Entidade.subprefeitura,
+                              Entidade.conselho_tutelar).all()
+    linhas += db.session.query(Servico.cep_se, Servico.distrito_se, Servico.subprefeitura_se,
+                               Servico.conselho_se).all()
+    return ReferenciaCeps(linhas)
+
+
+def territorio_da_entidade(ong, indice, referencia=None):
+    """Endereço e território da sede, priorizando o que está salvo no cadastro."""
+    rua = (ong.rua or '').strip()
+    bairro = (ong.bairro or '').strip()
+    territorio_completo = ong.distrito and ong.subprefeitura and ong.conselho_tutelar
+
+    rua_api = bairro_api = ''
+    if (not rua or not bairro or not territorio_completo) and ong.cep:
+        rua_api, bairro_api = consultar_cep(ong.cep)
+
+    terr, avisos = montar_territorio(
+        indice, ong.distrito, ong.subprefeitura, ong.conselho_tutelar,
+        bairros=[bairro, bairro_api],   # bairro salvo (revisado) primeiro, API depois
+        cep=ong.cep, referencia=referencia,
+    )
+    if avisos:
+        avisos = [f"Sede ({ong.registro}): {a}" for a in avisos]
+    return {'rua': rua or rua_api, 'bairro': bairro or bairro_api, **terr, 'avisos': avisos}
+
+
+def territorio_do_form(form):
+    """Campos de endereço/território do programa vindos do formulário.
+    Só devolve os que vieram no POST, para não apagar nada se outro formulário postar."""
+    return {c: (form.get(c) or '').strip() for c in CAMPOS_TERRITORIO_PROG if c in form}
+
+
+def listas_territorio():
+    """Valores da tabela territorios_sp para as listas de sugestão dos formulários."""
+    linhas = db.session.query(TerritorioSP.bairro, TerritorioSP.distrito,
+                              TerritorioSP.subprefeitura, TerritorioSP.conselho).all()
+    def unicos(i):
+        return sorted({(l[i] or '').strip() for l in linhas if (l[i] or '').strip()})
+    return {'lista_bairros': unicos(0), 'lista_distritos': unicos(1),
+            'lista_subprefeituras': unicos(2), 'lista_conselhos': unicos(3)}
+
+
+def territorio_do_programa(servico, ong, terr_ong, indice, referencia=None):
+    """Endereço e território do local onde o programa funciona.
+    - O que está salvo no próprio programa vence.
+    - Programa sem território salvo e no mesmo CEP da sede (ou sem CEP): herda o da sede.
+    - Nos outros casos, completa o que faltar pela API + tabela (só casamento exato)."""
+    cep_prog = limpar_cep(servico.cep_se)
+    mesmo_endereco = not cep_prog or (ong is not None and cep_prog == limpar_cep(ong.cep))
+    rua = (servico.rua_se or '').strip()
+    bairro = (servico.bairro_se or '').strip()
+    salvo = [servico.distrito_se, servico.subprefeitura_se, servico.conselho_se]
+
+    if mesmo_endereco and not any(salvo):
+        return {'rua': rua or terr_ong['rua'], 'bairro': bairro or terr_ong['bairro'],
+                'distrito': terr_ong['distrito'], 'subprefeitura': terr_ong['subprefeitura'],
+                'conselho': terr_ong['conselho'], 'avisos': []}
+
+    if mesmo_endereco:
+        rua_ref, bairro_ref = terr_ong['rua'], terr_ong['bairro']
+    elif not rua or not bairro or not all(salvo):
+        rua_ref, bairro_ref = consultar_cep(cep_prog)
+    else:
+        rua_ref = bairro_ref = ''
+
+    cep_ref = cep_prog or (ong.cep if ong is not None else None)
+    terr, avisos = montar_territorio(indice, *salvo, bairros=[bairro, bairro_ref],
+                                     cep=cep_ref, referencia=referencia)
+    if not mesmo_endereco and not bairro and not bairro_ref and not all(terr.values()):
+        avisos = [f"a API não devolveu bairro para o CEP {cep_prog}"]
+    nome = servico.servico_programa or f"ID {servico.id_programa or servico.rowid}"
+    avisos = [f"Programa {nome}: {a}" for a in avisos]
+    return {'rua': rua or rua_ref or 'Endereço não informado', 'bairro': bairro or bairro_ref,
+            **terr, 'avisos': avisos}
+
+
+def aplicar_territorio_no_servico(servico, t):
+    """Atributos temporários para o template (não mexem nas colunas salvas)."""
+    servico.rua_cert = t['rua']
+    servico.bairro_cert = t['bairro']
+    servico.distrito_cert = t['distrito']
+    servico.subprefeitura_cert = t['subprefeitura']
+    servico.conselho_cert = t['conselho']
+
+
 @app.route('/entidade/<path:registro>/certificado')
 def gerar_certificado(registro):
     ong = Entidade.query.filter_by(registro=registro).first()
-    
     if not ong:
         return redirect('/entidades')
-        
+
     dados_registro = Registro.query.filter_by(registro_reg=registro).order_by(text('rowid DESC')).first()
-        
-    rua = "Endereço não informado"
-    bairro = ""
-    distrito = ""
-    subprefeitura = ""
-    conselho = ""
-    
-    if ong.cep:
-        cep_limpo = ''.join(filter(str.isdigit, str(ong.cep)))
-        if len(cep_limpo) == 8:
-            try:
-                resposta = requests.get(f"https://viacep.com.br/ws/{cep_limpo}/json/", timeout=5)
-                dados = resposta.json()
-                if 'erro' not in dados:
-                    rua = dados.get('logradouro', '')
-                    bairro_original = dados.get('bairro', '')
-                    bairro = bairro_original
-                    
-                    import unicodedata
-                    
-                    def normalizar(texto):
-                        if not texto: return ""
-                        texto = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn').lower()
-                        texto = texto.replace('jd.', 'jardim').replace('vl.', 'vila').replace('pq.', 'parque')
-                        return texto.strip()
-                        
-                    if bairro_original:
-                        bairro_busca = normalizar(bairro_original)
-                        
-                        todos_territorios = TerritorioSP.query.all()
-                        
-                        for t in todos_territorios:
-                            bairro_banco = normalizar(t.bairro)
-                            
-                            if bairro_banco in bairro_busca or bairro_busca in bairro_banco:
-                                distrito = t.distrito
-                                subprefeitura = t.subprefeitura
-                                conselho = t.conselho
-                                break 
-                                
-            except Exception as e:
-                print(f"Erro ao buscar CEP: {e}")
-                rua = "Erro ao buscar endereço"
 
-    return render_template('certificado.html', 
-                           ong=ong, 
-                           rua=rua, 
-                           bairro=bairro, 
+    terr = territorio_da_entidade(ong, carregar_indice_territorios(), carregar_referencia_ceps())
+    for aviso in terr['avisos']:
+        print(f"[território] {aviso}")
+
+    return render_template('certificado.html',
+                           ong=ong,
+                           rua=terr['rua'] or "Endereço não informado",
+                           bairro=terr['bairro'],
                            reg=dados_registro,
-                           distrito=distrito,
-                           subprefeitura=subprefeitura,
-                           conselho=conselho)
+                           distrito=terr['distrito'],
+                           subprefeitura=terr['subprefeitura'],
+                           conselho=terr['conselho'],
+                           avisos=terr['avisos'])
 
-def normalizar_bairro(texto):
-    if not texto: 
-        return ""
-        
-    texto = str(texto)
-    texto = ''.join(c for c in unicodedata.normalize('NFD', texto) if unicodedata.category(c) != 'Mn').lower()
-    texto = re.sub(r'\s*\((zl|zs|zn|zo|zc|zona leste|zona sul|zona norte|zona oeste|centro)\)\s*', '', texto)
-    texto = texto.replace('jd.', 'jardim ').replace('vl.', 'vila ').replace('pq.', 'parque ')
-    texto = re.sub(r'\s+', ' ', texto)
-    
-    return texto.strip()
-
-@app.route('/servico/<int:rowid>/certificado')
-def gerar_certificado_servico(rowid):
-    servico = Servico.query.get(rowid)
-    if not servico:
-        return redirect('/servicos')
-        
-    ong = Entidade.query.filter_by(registro=servico.registro_se).first()
-    
-    reg = Registro.query.filter_by(registro_reg=servico.registro_se).order_by(text('rowid DESC')).first()
-
-    rua = "Endereço não informado"
-    bairro = ""
-    distrito = ""
-    subprefeitura = ""
-    conselho = ""
-
-    if servico.cep_se:
-        cep_limpo = ''.join(filter(str.isdigit, str(servico.cep_se)))
-        if len(cep_limpo) == 8:
-            try:
-                resposta = requests.get(f"https://viacep.com.br/ws/{cep_limpo}/json/", timeout=5)
-                dados = resposta.json()
-                if 'erro' not in dados:
-                    rua = dados.get('logradouro', '')
-                    bairro_original = dados.get('bairro', '')
-                    bairro = bairro_original
-                    
-                    if bairro_original:
-                        bairro_busca = normalizar_bairro(bairro_original)
-                        
-                        if bairro_busca:
-                            todos_territorios = TerritorioSP.query.all()
-                            
-                            for t in todos_territorios:
-                                bairro_banco = normalizar_bairro(t.bairro)
-                                
-                                if bairro_banco and (bairro_banco == bairro_busca or bairro_busca in bairro_banco):
-                                    distrito = t.distrito
-                                    subprefeitura = t.subprefeitura
-                                    conselho = t.conselho
-                                    break 
-                                
-            except Exception as e:
-                print(f"Erro ao buscar CEP: {e}")
-                rua = "Erro ao buscar endereço"
-
-    return render_template('certificado_servico.html', 
-                           servico=servico,
-                           ong=ong, 
-                           reg=reg,
-                           rua=rua, 
-                           bairro=bairro, 
-                           distrito=distrito,
-                           subprefeitura=subprefeitura,
-                           conselho=conselho)
 
 @app.template_filter('limpar_numero')
 def limpar_numero(valor):
@@ -1132,6 +1794,8 @@ def api_dados_registro():
     if not ong:
         return jsonify({'erro': 'Registro não encontrado'}), 404
 
+    proximo_id = calcular_proximo_id_alfabetico(numero_registro)
+
     dados = {
         'cnpj': ong.cnpj if ong.cnpj else '',
         'processo_sei': ong.processo_sei if ong.processo_sei else '',
@@ -1142,7 +1806,8 @@ def api_dados_registro():
         'data_ro': reg.data_ro if reg and reg.data_ro else '',
         'situacao': reg.situacao if reg and reg.situacao else '',
         'protocolo': reg.protocolo if reg and reg.protocolo else '',
-        'cpr': reg.cpr if reg and reg.cpr else ''
+        'cpr': reg.cpr if reg and reg.cpr else '',
+        'proximo_id': proximo_id
     }
     
     return jsonify(dados)
@@ -1168,63 +1833,47 @@ def formatar_data_br(valor):
 @app.route('/entidade/<path:registro>/certificado_programas')
 def gerar_certificado_programas(registro):
     ong = Entidade.query.filter_by(registro=registro).first()
-    
+
     if not ong:
         return redirect('/servicos')
-        
+
     # Puxa os dados gerais do registro da entidade
     reg = Registro.query.filter_by(registro_reg=registro).order_by(text('rowid DESC')).first()
-    
-    # AQUI ESTÁ O SEGREDO DA ORDEM: Busca todos os serviços e ordena do mais antigo para o mais novo pelo rowid ascendente
-    lista_servicos = Servico.query.filter_by(registro_se=registro).order_by(Servico.rowid.asc()).all()
-        
-    rua = "Endereço não informado"
-    bairro = ""
-    distrito = ""
-    subprefeitura = ""
-    conselho = ""
-    
-    # Bloco padrão de busca do ViaCEP que já utilizamos nos outros certificados
-    if ong.cep:
-        cep_limpo = ''.join(filter(str.isdigit, str(ong.cep)))
-        if len(cep_limpo) == 8:
-            try:
-                resposta = requests.get(f"https://viacep.com.br/ws/{cep_limpo}/json/", timeout=5)
-                dados = resposta.json()
-                if 'erro' not in dados:
-                    rua = dados.get('logradouro', '')
-                    bairro_original = dados.get('bairro', '')
-                    bairro = bairro_original
-                    
-                    if bairro_original:
-                        bairro_busca = normalizar_bairro(bairro_original)
-                        
-                        if bairro_busca:
-                            todos_territorios = TerritorioSP.query.all()
-                            
-                            for t in todos_territorios:
-                                bairro_banco = normalizar_bairro(t.bairro)
-                                
-                                if bairro_banco and (bairro_banco == bairro_busca or bairro_busca in bairro_banco):
-                                    distrito = t.distrito
-                                    subprefeitura = t.subprefeitura
-                                    conselho = t.conselho
-                                    break 
-                                
-            except Exception as e:
-                print(f"Erro ao buscar CEP: {e}")
-                rua = "Erro ao buscar endereço"
 
-    # Envia a lista de serviços completa para o novo modelo HTML
-    return render_template('certificado_programas.html', 
-                           ong=ong, 
+    lista_servicos = Servico.query.filter(
+        Servico.registro_se == registro,
+        Servico.situacao_se != 'VENCIDO'
+    ).order_by(
+        Servico.id_programa.asc(),
+        Servico.rowid.asc()
+    ).all()
+
+    indice = carregar_indice_territorios()
+    referencia = carregar_referencia_ceps()
+
+    # 1. Sede: usa o que está salvo no cadastro da entidade
+    terr_ong = territorio_da_entidade(ong, indice, referencia)
+    avisos = list(terr_ong['avisos'])
+
+    # 2. Cada programa: território do local onde ele funciona
+    for servico in lista_servicos:
+        terr_prog = territorio_do_programa(servico, ong, terr_ong, indice, referencia)
+        aplicar_territorio_no_servico(servico, terr_prog)
+        avisos += terr_prog['avisos']
+
+    for aviso in avisos:
+        print(f"[território] {aviso}")
+
+    return render_template('certificado_programas.html',
+                           ong=ong,
                            reg=reg,
                            servicos=lista_servicos,
-                           rua=rua, 
-                           bairro=bairro, 
-                           distrito=distrito,
-                           subprefeitura=subprefeitura,
-                           conselho=conselho)
+                           rua=terr_ong['rua'] or "Endereço não informado",
+                           bairro=terr_ong['bairro'],
+                           distrito=terr_ong['distrito'],
+                           subprefeitura=terr_ong['subprefeitura'],
+                           conselho=terr_ong['conselho'],
+                           avisos=avisos)
 
 # ==========================================
 # SISTEMA DE AUTENTICAÇÃO (SENHA ÚNICA)
@@ -1257,6 +1906,180 @@ def logout():
     session.pop('autenticado', None)
     return redirect(url_for('login'))
 
+@app.route('/servicos/excluir_multiplos', methods=['POST'])
+def excluir_multiplos_programas():
+    dados = request.get_json()
+    
+    if not dados or 'ids' not in dados or not dados['ids']:
+        return jsonify({"sucesso": False, "mensagem": "Nenhum programa selecionado"}), 400
+
+    ids_para_excluir = dados['ids']
+    
+    try:
+        db.session.query(Servico).filter(Servico.rowid.in_(ids_para_excluir)).delete(synchronize_session=False)
+        db.session.commit()
+        return jsonify({"sucesso": True})
+        
+    except Exception as e:
+        db.session.rollback()
+        print(f"Erro na exclusão em lote: {e}")
+        return jsonify({"sucesso": False, "mensagem": str(e)}), 500
+
+def calcular_proximo_id_alfabetico(registro_ong):
+    # Busca todos os serviços daquela ONG que já possuem algum ID preenchido
+    servicos_existentes = Servico.query.filter(
+        Servico.registro_se == registro_ong,
+        Servico.id_programa.isnot(None),
+        Servico.id_programa != ''
+    ).all()
+    
+    if not servicos_existentes:
+        return 'A'
+        
+    # Extrai apenas as letras, ignorando possíveis espaços
+    ids_existentes = [s.id_programa.strip().upper() for s in servicos_existentes]
+    
+    # Função para transformar letra em número (A=1, B=2... AA=27)
+    def letra_para_numero(letras):
+        num = 0
+        for char in letras:
+            num = num * 26 + (ord(char) - ord('A') + 1)
+        return num
+        
+    # Função para transformar número em letra (1=A, 2=B... 27=AA)
+    def numero_para_letra(num):
+        letras = ""
+        while num > 0:
+            num, resto = divmod(num - 1, 26)
+            letras = chr(65 + resto) + letras
+        return letras
+
+    # Encontra o maior "número" entre as letras cadastradas
+    maior_num = 0
+    for id_letra in ids_existentes:
+        # Pega apenas as letras A-Z do ID, caso alguém tenha digitado "A-1" por engano
+        # (letras acentuadas como "Ç" ou "É" gerariam números absurdos)
+        apenas_letras = ''.join(c for c in id_letra if 'A' <= c <= 'Z')
+        if apenas_letras:
+            num = letra_para_numero(apenas_letras)
+            if num > maior_num:
+                maior_num = num
+                
+    # O próximo ID é o maior + 1
+    proximo_num = maior_num + 1
+    return numero_para_letra(proximo_num)
+
+@app.route('/conselhos')
+def listar_conselhos():
+    # Busca todos os conselhos e ordena por ordem alfabética
+    conselhos = ConselhoTutelar.query.order_by(ConselhoTutelar.nome).all()
+    return render_template('conselhos.html', conselhos=conselhos)
+
+def _resposta_territorio(rua, bairro, indice, cep=None, referencia=None):
+    """Formato devolvido ao formulário. Só preenche distrito/subprefeitura/conselho
+    quando o casamento é exato (ou desempatado pelo CEP); nos outros casos manda
+    'aviso' e 'candidatos'."""
+    resultado = {'rua': rua, 'bairro': bairro, 'distrito': '', 'subprefeitura': '',
+                 'conselho': '', 'status': '', 'aviso': '', 'candidatos': []}
+    r = indice.resolver(bairro, cep=cep, referencia=referencia)
+    resultado['status'] = r.status
+    resultado['aviso'] = r.aviso
+    resultado['candidatos'] = [t.como_dict() for t in r.candidatos]
+    if r.resolvido:
+        resultado['distrito'] = r.territorio.distrito
+        resultado['subprefeitura'] = r.territorio.subprefeitura
+        resultado['conselho'] = r.territorio.conselho
+    return resultado
+
+
+@app.route('/api/cep/<cep>')
+def api_buscar_cep(cep):
+    if not limpar_cep(cep):
+        return jsonify({'rua': '', 'bairro': '', 'distrito': '', 'subprefeitura': '',
+                        'conselho': '', 'status': 'cep_invalido',
+                        'aviso': 'CEP inválido.', 'candidatos': []})
+
+    # Formulário de programa manda ?registro=: se o CEP é o da sede, o programa herda o território dela
+    registro = request.args.get('registro', '').strip()
+    if registro:
+        ong = Entidade.query.filter_by(registro=registro).first()
+        if ong and limpar_cep(ong.cep) == limpar_cep(cep):
+            t = territorio_da_entidade(ong, carregar_indice_territorios(), carregar_referencia_ceps())
+            resumo = ' / '.join(t[c] or '?' for c in ('distrito', 'subprefeitura', 'conselho'))
+            return jsonify({'rua': '', 'bairro': '', 'distrito': '', 'subprefeitura': '', 'conselho': '',
+                            'status': 'sede', 'candidatos': [],
+                            'aviso': f'Mesmo CEP da sede ({registro}). Pode deixar endereço e território '
+                                     f'em branco: o certificado usa o da entidade ({resumo}).'})
+
+    rua, bairro = consultar_cep(cep)
+    if not rua and not bairro:
+        return jsonify({'rua': '', 'bairro': '', 'distrito': '', 'subprefeitura': '',
+                        'conselho': '', 'status': 'cep_nao_encontrado',
+                        'aviso': 'A API não encontrou este CEP (ou está fora do ar).',
+                        'candidatos': []})
+
+    return jsonify(_resposta_territorio(rua, bairro, carregar_indice_territorios(),
+                                        cep=cep, referencia=carregar_referencia_ceps()))
+
+
+@app.route('/api/territorio')
+def api_territorio_por_bairro():
+    """Resolve o território a partir do que foi digitado no formulário.
+    /api/territorio?bairro=Vila%20Mariana  -> distrito, subprefeitura e conselho do bairro
+    /api/territorio?bairro=...&cep=03000002 -> idem, desempatando homônimos pelo CEP
+    /api/territorio?distrito=Sé            -> subprefeitura e conselho do distrito"""
+    indice = carregar_indice_territorios()
+    distrito = request.args.get('distrito', '').strip()
+    if distrito:
+        sub, cons = indice.completar_por_distrito(distrito)
+        conhecido = normalizar_bairro(distrito) in indice.por_distrito
+        if not conhecido:
+            aviso = f'O distrito "{distrito}" não está na tabela de territórios.'
+        elif not sub or not cons:
+            aviso = f'O distrito "{distrito}" tem mais de uma subprefeitura ou conselho na tabela. Escolha manualmente.'
+        else:
+            aviso = ''
+        return jsonify({'distrito': distrito, 'subprefeitura': sub, 'conselho': cons,
+                        'status': 'exato' if conhecido and sub and cons else 'incompleto',
+                        'aviso': aviso, 'candidatos': []})
+    bairro = request.args.get('bairro', '').strip()
+    cep = request.args.get('cep', '').strip()
+    return jsonify(_resposta_territorio('', bairro, indice, cep=cep or None,
+                                        referencia=carregar_referencia_ceps() if cep else None))
+
+@app.route('/diagnostico-logo')
+def diagnostico_logo():
+    """Página de diagnóstico: mostra por que a logo entra (ou não) nas planilhas."""
+    import sys
+    linhas = [f"Python em uso pelo Flask: {sys.executable}", f"basedir (pasta do app.py): {basedir}"]
+    try:
+        import PIL
+        linhas.append(f"Pillow: OK (versão {PIL.__version__})")
+    except ImportError as e:
+        linhas.append(f"Pillow: NÃO INSTALADO neste Python ({e})")
+        linhas.append(f'  -> rode: "{sys.executable}" -m pip install pillow  (e reinicie o Flask)')
+    import openpyxl.drawing.image as _oi
+    linhas.append(f"openpyxl enxergou o Pillow ao iniciar o Flask: {bool(_oi.PILImage)}"
+                  + ("" if _oi.PILImage else "  <- FALSE: feche o terminal por completo e inicie o Flask de novo"))
+    pasta = os.path.join(basedir, "static")
+    linhas.append(f"Pasta static: {pasta} (existe: {os.path.isdir(pasta)})")
+    if os.path.isdir(pasta):
+        achou = False
+        for f in sorted(os.listdir(pasta)):
+            if "logo" in f.lower():
+                achou = True
+                linhas.append(f"  arquivo com 'logo' no nome: {f!r} ({os.path.getsize(os.path.join(pasta, f))} bytes)")
+        if not achou:
+            linhas.append("  NENHUM arquivo com 'logo' no nome dentro de static/")
+    achado = _resolver_caminho_logo("logo_ro.jpg")
+    linhas.append(f"Caminho resolvido para logo_ro.jpg: {achado}")
+    if achado:
+        try:
+            img = Image(achado)
+            linhas.append(f"openpyxl abriu a imagem: {img.width}x{img.height}px, formato {img.format}")
+        except Exception as e:
+            linhas.append(f"ERRO ao abrir a imagem: {e!r}")
+    return "\n".join(linhas), 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0')

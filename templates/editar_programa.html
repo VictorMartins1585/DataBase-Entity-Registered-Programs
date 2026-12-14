@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 
 {% block content %}
 <div class="d-flex align-items-center gap-3 mb-4">
@@ -25,7 +25,7 @@
                 </div>
                 <div class="col-md-5">
                     <label class="form-label fw-bold">Nome do Serviço / Programa</label>
-                    <input type="text" name="servico_programa" class="form-control" value="{{ prog.servico_programa if prog.servico_programa else '' }}">
+                    <input type="text" name="servico_programa" class="form-control" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase();" value="{{ prog.servico_programa if prog.servico_programa else '' }}">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">CNPJ do Programa</label>
@@ -38,7 +38,7 @@
                     <label class="form-label fw-bold">Situação Principal</label>
                     <select name="situacao_se" class="form-select border-primary">
                         <option value="ATIVO" {% if prog.situacao_se|upper == 'ATIVO' %}selected{% endif %}>Ativo</option>
-                        <option value="AGUARDANDO RO" {% if prog.situacao_se|upper =='AGUARDANDO RO' %}selected{% endif %}>Aguardando RO</option>
+                        <option value="AGUARDANDO RO" {% if prog.situacao_se|upper == 'AGUARDANDO RO' %}selected{% endif %}>Aguardando RO</option>
                         <option value="VENCIDO" {% if prog.situacao_se|upper == 'VENCIDO' %}selected{% endif %}>Vencido</option>
                         <option value="CANCELADO" {% if prog.situacao_se|upper == 'CANCELADO' %}selected{% endif %}>Cancelado</option>
                         <option value="SUSPENSO" {% if prog.situacao_se|upper == 'SUSPENSO' %}selected{% endif %}>Suspenso</option>
@@ -49,7 +49,7 @@
                     <input type="text" name="id_programa" class="form-control" value="{{ prog.id_programa if prog.id_programa else '' }}">
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-bold">Situação Secundária (Situação 2)</label>
+                    <label class="form-label fw-bold">Situação do Registro</label>
                     <input type="text" name="situacao2" class="form-control" value="{{ prog.situacao2 if prog.situacao2 else '' }}">
                 </div>
             </div>
@@ -59,11 +59,40 @@
             <div class="row mb-4">
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Tipo de Serviço</label>
-                    <input type="text" name="tipo_se" class="form-control" value="{{ prog.tipo_se if prog.tipo_se else '' }}">
+                    <select name="tipo_se" class="form-select">
+                        <option value="" disabled {% if not prog.tipo_se %}selected{% endif %}>Selecione o Tipo...</option>
+                        <option value="CEI" {% if prog.tipo_se == 'CEI' %}selected{% endif %}>CEI</option>
+                        <option value="CCA" {% if prog.tipo_se == 'CCA' %}selected{% endif %}>CCA</option>
+                        <option value="CJ" {% if prog.tipo_se == 'CJ' %}selected{% endif %}>CJ</option>
+                        <option value="SAICA" {% if prog.tipo_se == 'SAICA' %}selected{% endif %}>SAICA</option>
+                        <option value="NAISPD" {% if prog.tipo_se == 'NAISPD' %}selected{% endif %}>NAISPD</option>
+                        <option value="SAFPD" {% if prog.tipo_se == 'SAFPD' %}selected{% endif %}>SAFPD</option>
+                        <option value="APRENDIZ" {% if prog.tipo_se == 'APRENDIZ' %}selected{% endif %}>APRENDIZ</option>
+                        <option value="OASF" {% if prog.tipo_se == 'OASF' %}selected{% endif %}>OASF</option>
+                        <option value="SPVV" {% if prog.tipo_se == 'SPVV' %}selected{% endif %}>SPVV</option>
+                        <option value="CEDESP" {% if prog.tipo_se == 'CEDESP' %}selected{% endif %}>CEDESP</option>
+                        <option value="CASA LAR" {% if prog.tipo_se == 'CASA LAR' %}selected{% endif %}>CASA LAR</option>
+                        <option value="SASF" {% if prog.tipo_se == 'SASF' %}selected{% endif %}>SASF</option>
+                        <option value="MSE/MA" {% if prog.tipo_se == 'MSE/MA' %}selected{% endif %}>MSE/MA</option>
+                        <option value="CIRCO ESCOLA" {% if prog.tipo_se == 'CIRCO ESCOLA' %}selected{% endif %}>CIRCO ESCOLA</option>
+                        <option value="SCFV" {% if prog.tipo_se == 'SCFV' %}selected{% endif %}>SCFV</option>
+                        <option value="OFICINAS" {% if prog.tipo_se == 'OFICINAS' %}selected{% endif %}>OFICINAS</option>
+                        <option value="PAEFI" {% if prog.tipo_se == 'PAEFI' %}selected{% endif %}>PAEFI</option>
+                        <option value="OUTROS" {% if prog.tipo_se == 'OUTROS' %}selected{% endif %}>OUTROS</option>
+                    </select>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Regime de Atendimento</label>
-                    <input type="text" name="regime_atendimento" class="form-control" value="{{ prog.regime_atendimento if prog.regime_atendimento else '' }}">
+                    <select name="regime_atendimento" class="form-select">
+                        <option value="" disabled {% if not prog.regime_atendimento %}selected{% endif %}>Selecione o Regime...</option>
+                        <option value="APOIO SOCIOEDUCATIVO EM MEIO ABERTO" {% if prog.regime_atendimento == 'APOIO SOCIOEDUCATIVO EM MEIO ABERTO' %}selected{% endif %}>APOIO SOCIOEDUCATIVO EM MEIO ABERTO</option>
+                        <option value="ACOLHIMENTO INSTITUCIONAL" {% if prog.regime_atendimento == 'ACOLHIMENTO INSTITUCIONAL' %}selected{% endif %}>ACOLHIMENTO INSTITUCIONAL</option>
+                        <option value="ORIENTAÇÃO E APOIO SOCIOFAMILIAR" {% if prog.regime_atendimento == 'ORIENTAÇÃO E APOIO SOCIOFAMILIAR' %}selected{% endif %}>ORIENTAÇÃO E APOIO SOCIOFAMILIAR</option>
+                        <option value="SERVIÇO DE CONVIVENCIA E FORTALECIMENTO DE VÍNCULOS" {% if prog.regime_atendimento == 'SERVIÇO DE CONVIVENCIA E FORTALECIMENTO DE VÍNCULOS' %}selected{% endif %}>SERVIÇO DE CONVIVENCIA E FORTALECIMENTO DE VÍNCULOS</option>
+                        <option value="LIBERDADE ASSISTIDA" {% if prog.regime_atendimento == 'LIBERDADE ASSISTIDA' %}selected{% endif %}>LIBERDADE ASSISTIDA</option>
+                        <option value="COLOCAÇÃO FAMILIAR" {% if prog.regime_atendimento == 'COLOCAÇÃO FAMILIAR' %}selected{% endif %}>COLOCAÇÃO FAMILIAR</option>
+                        <option value="OUTROS" {% if prog.regime_atendimento == 'OUTROS' %}selected{% endif %}>OUTROS</option>
+                    </select>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Faixa Etária</label>
@@ -73,10 +102,15 @@
             <div class="row mb-4">
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Perfil / Atendidos</label>
-                    <input type="text" name="atendidos" class="form-control" value="{{ prog.atendidos if prog.atendidos else '' }}">
+                    <select name="atendidos" class="form-select">
+                        <option value="" disabled {% if not prog.atendidos %}selected{% endif %}>Selecione o Público...</option>
+                        <option value="CRIANÇAS" {% if prog.atendidos == 'CRIANÇAS' %}selected{% endif %}>CRIANÇAS</option>
+                        <option value="ADOLESCENTES" {% if prog.atendidos == 'ADOLESCENTES' %}selected{% endif %}>ADOLESCENTES</option>
+                        <option value="CRIANÇAS E ADOLESCENTES" {% if prog.atendidos == 'CRIANÇAS E ADOLESCENTES' %}selected{% endif %}>CRIANÇAS E ADOLESCENTES</option>
+                    </select>
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-bold">Capacidade Máxima</label>
+                    <label class="form-label fw-bold">Número de Atendidos</label>
                     <input type="text" name="numero_atendidos" class="form-control" value="{{ prog.numero_atendidos if prog.numero_atendidos else '' }}">
                 </div>
             </div>
@@ -105,6 +139,7 @@
                     <input type="text" name="celular_se" class="form-control" value="{{ prog.celular_se if prog.celular_se else '' }}">
                 </div>
             </div>
+            {% include '_territorio_programa.html' %}
             <hr>
 
             <h5 class="mb-3 text-primary"><i class="fa-solid fa-file-shield"></i> Vistorias e Laudos</h5>
@@ -118,7 +153,7 @@
                     <input type="date" name="laudo_hab" class="form-control" value="{{ prog.laudo_hab | data_input if prog.laudo_hab else '' }}">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label fw-bold">Laudo de Segurança</label>
+                    <label class="form-label fw-bold">Licença Sanitária COVISA/CMVS</label>
                     <input type="date" name="laudo_seg" class="form-control" value="{{ prog.laudo_seg | data_input if prog.laudo_seg else '' }}">
                 </div>
                 <div class="col-md-3">
@@ -156,15 +191,15 @@
             <div class="row mb-4">
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Data RO</label>
-                    <input type="date" name="data_ro_se" class="form-control" value="{{ prog.data_ro_se | data_input }}">
+                    <input type="date" name="data_ro_se" class="form-control" value="{{ prog.data_ro_se | data_input if prog.data_ro_se else '' }}">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Vencimento</label>
-                    <input type="date" name="vencimento_prog_se" class="form-control" value="{{ prog.vencimento_prog_se | data_input }}">
+                    <input type="date" name="vencimento_prog_se" class="form-control" value="{{ prog.vencimento_prog_se | data_input if prog.vencimento_prog_se else '' }}">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Data D.O.</label>
-                    <input type="date" name="data_do_se" class="form-control" value="{{ prog.data_do_se | data_input }}">
+                    <input type="date" name="data_do_se" class="form-control" value="{{ prog.data_do_se | data_input if prog.data_do_se else '' }}">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Pág. D.O.</label>
@@ -174,11 +209,11 @@
             <div class="row mb-4">
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Protocolo</label>
-                    <input type="date" name="protocolo_se" class="form-control" value="{{ prog.protocolo_se | data_input }}">
+                    <input type="date" name="protocolo_se" class="form-control" value="{{ prog.protocolo_se | data_input if prog.protocolo_se else '' }}">
                 </div>
                 <div class="col-md-6">
                     <label class="form-label fw-bold">CPR</label>
-                    <input type="date" name="cpr_se" class="form-control" value="{{ prog.cpr_se | data_input }}">
+                    <input type="date" name="cpr_se" class="form-control" value="{{ prog.cpr_se | data_input if prog.cpr_se else '' }}">
                 </div>
             </div>
 

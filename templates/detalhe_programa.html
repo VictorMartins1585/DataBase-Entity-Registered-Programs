@@ -12,10 +12,6 @@
     <div class="d-flex align-items-center gap-2">
         <a href="/programa/{{ prog.rowid }}/editar" class="btn btn-primary shadow-sm"><i class="fa-solid fa-pen"></i> Editar</a>
 
-        <a href="/servico/{{ prog.rowid }}/certificado" target="_blank" class="btn btn-success shadow-sm">
-            <i class="fa-solid fa-file-certificate"></i> Certificado de Programa
-        </a>
-
         <button onclick="confirmarExclusaoPrograma('{{ prog.rowid }}')" class="btn btn-outline-danger shadow-sm">
             <i class="fa-solid fa-trash"></i> Excluir
         </button>

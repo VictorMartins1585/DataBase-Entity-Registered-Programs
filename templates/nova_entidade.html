@@ -29,7 +29,7 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Nome Oficial (Razão Social)</label>
-                    <input type="text" name="nome_ong" class="form-control" required>
+                    <input type="text" name="nome_ong" class="form-control" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase();" required>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Sigla</label>
@@ -37,19 +37,41 @@
                 </div>
             </div>
 
-            <h5 class="mb-3 text-primary"><i class="fa-solid fa-map-location-dot"></i> Endereço</h5>
-            <div class="row mb-4">
-                <div class="col-md-3">
+            <h5 class="mb-3 text-primary"><i class="fa-solid fa-map-location-dot"></i> Endereço e Território</h5>
+            <div class="row mb-3">
+                <div class="col-md-2">
                     <label class="form-label fw-bold">CEP</label>
-                    <input type="text" name="cep" class="form-control"oninput="mascaraCEP(this)" maxlength="9" placeholder="00000-000">
+                    <input type="text" name="cep" id="cep" class="form-control" oninput="mascaraCEP(this)" maxlength="9" placeholder="00000-000">
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-bold">Logradouro (Rua/Av.)</label>
+                    <input type="text" name="rua" id="rua" class="form-control" placeholder="Preenchido pelo CEP ou digite...">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-bold">Número</label>
+                    <input type="text" name="numero" id="numero" class="form-control">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label fw-bold">Número</label>
-                    <input type="text" name="numero" class="form-control">
-                </div>
-                <div class="col-md-6">
                     <label class="form-label fw-bold">Complemento</label>
                     <input type="text" name="complemento" class="form-control">
+                </div>
+            </div>
+            <div class="row mb-4">
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Bairro</label>
+                    <input type="text" name="bairro" id="bairro" class="form-control">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Distrito <small class="text-muted fw-normal">(Revisar)</small></label>
+                    <input type="text" name="distrito" id="distrito" class="form-control">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Subprefeitura <small class="text-muted fw-normal">(Revisar)</small></label>
+                    <input type="text" name="subprefeitura" id="subprefeitura" class="form-control">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-bold">Conselho Tutelar <small class="text-muted fw-normal">(Revisar)</small></label>
+                    <input type="text" name="conselho_tutelar" id="conselho_tutelar" class="form-control">
                 </div>
             </div>
 
@@ -57,7 +79,7 @@
             <div class="row mb-4">
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Presidente</label>
-                    <input type="text" name="presidencia" class="form-control" required>
+                    <input type="text" name="presidencia" class="form-control" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase();" required>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-bold">E-mail</label>
@@ -147,14 +169,42 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 </script>
 <script>
-    function mascaraCEP(campo) {
-        let valor = campo.value;
-        valor = valor.replace(/\D/g, "");
-        valor = valor.substring(0, 8);
-        valor = valor.replace(/^(\d{5})(\d)/, "$1-$2");
+        function mascaraCEP(campo) {
+            let valor = campo.value.replace(/\D/g, "");
+            valor = valor.substring(0, 8);
 
-        campo.value = valor;
-    }
+            if (valor.length === 8) {
+                buscarTerritorioPorCEP(valor);
+            }
+
+            valor = valor.replace(/^(\d{5})(\d)/, "$1-$2");
+            campo.value = valor;
+        }
+
+        function buscarTerritorioPorCEP(cepLimpo) {
+            const campos = ['rua', 'bairro', 'distrito', 'subprefeitura', 'conselho_tutelar'];
+            campos.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.placeholder = "Buscando...";
+            });
+
+            fetch(`/api/cep/${cepLimpo}`)
+                .then(res => res.json())
+                .then(dados => {
+                    if (dados.rua) document.getElementById('rua').value = dados.rua.toUpperCase();
+                    if (dados.bairro) document.getElementById('bairro').value = dados.bairro.toUpperCase();
+                    if (dados.distrito) document.getElementById('distrito').value = dados.distrito.toUpperCase();
+                    if (dados.subprefeitura) document.getElementById('subprefeitura').value = dados.subprefeitura.toUpperCase();
+                    if (dados.conselho) document.getElementById('conselho_tutelar').value = dados.conselho.toUpperCase();
+                })
+                .catch(err => console.error("Erro ao buscar CEP:", err))
+                .finally(() => {
+                    campos.forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el) el.placeholder = "";
+                    });
+                });
+        }
 </script>
 <script>
     function mascaraCelular(campo) {

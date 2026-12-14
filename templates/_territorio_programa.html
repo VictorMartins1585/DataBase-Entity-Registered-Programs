@@ -1,0 +1,167 @@
+{# Endereço e território do LOCAL do programa.
+   Incluído em novo_programa.html e editar_programa.html, logo abaixo da linha do CEP.
+   Precisa das listas lista_bairros / lista_distritos / lista_subprefeituras / lista_conselhos
+   (o app.py manda via listas_territorio()). #}
+{% set p = prog if prog is defined else none %}
+<div class="row mb-3">
+    <div class="col-md-6">
+        <label class="form-label fw-bold">Rua</label>
+        <input type="text" name="rua_se" id="rua_se" class="form-control" value="{{ p.rua_se if p and p.rua_se else '' }}">
+    </div>
+    <div class="col-md-6">
+        <label class="form-label fw-bold">Bairro</label>
+        <input type="text" name="bairro_se" id="bairro_se" class="form-control" list="lista-bairros" autocomplete="off" value="{{ p.bairro_se if p and p.bairro_se else '' }}">
+    </div>
+</div>
+<div class="row mb-2">
+    <div class="col-md-4">
+        <label class="form-label fw-bold">Distrito</label>
+        <input type="text" name="distrito_se" id="distrito_se" class="form-control" list="lista-distritos" autocomplete="off" value="{{ p.distrito_se if p and p.distrito_se else '' }}">
+    </div>
+    <div class="col-md-4">
+        <label class="form-label fw-bold">Subprefeitura</label>
+        <input type="text" name="subprefeitura_se" id="subprefeitura_se" class="form-control" list="lista-subprefeituras" autocomplete="off" value="{{ p.subprefeitura_se if p and p.subprefeitura_se else '' }}">
+    </div>
+    <div class="col-md-4">
+        <label class="form-label fw-bold">Conselho Tutelar</label>
+        <input type="text" name="conselho_se" id="conselho_se" class="form-control" list="lista-conselhos" autocomplete="off" value="{{ p.conselho_se if p and p.conselho_se else '' }}">
+    </div>
+</div>
+<div class="form-text mb-2">
+    Preenchidos automaticamente pelo CEP ou pelo bairro. Se o programa funciona no endereço da sede,
+    pode deixar em branco: o certificado usa o território da entidade.
+</div>
+<div id="territorio-aviso" class="mb-4"></div>
+
+<datalist id="lista-bairros">{% for v in lista_bairros %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="lista-distritos">{% for v in lista_distritos %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="lista-subprefeituras">{% for v in lista_subprefeituras %}<option value="{{ v }}">{% endfor %}</datalist>
+<datalist id="lista-conselhos">{% for v in lista_conselhos %}<option value="{{ v }}">{% endfor %}</datalist>
+
+<script>
+(function () {
+    const campo = id => document.getElementById(id);
+    const inputCep = document.querySelector('[name="cep_se"]');
+    const inputRegistro = document.querySelector('[name="registro_se"]');
+    let ultimoCep = (inputCep && inputCep.value || '').replace(/\D/g, '');
+    let buscaInicial = false;
+
+    function esc(s) {
+        return String(s || '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    }
+
+    function aviso(html, tipo) {
+        campo('territorio-aviso').innerHTML = html
+            ? `<div class="alert alert-${tipo || 'warning'} py-2 mb-0">${html}</div>` : '';
+    }
+
+    function preencherTerritorio(t) {
+        campo('distrito_se').value = t.distrito || '';
+        campo('subprefeitura_se').value = t.subprefeitura || '';
+        campo('conselho_se').value = t.conselho || '';
+    }
+
+    // Mostra o resultado da busca: preenche se for exato ou desempatado pelo CEP;
+    // senão avisa e oferece os candidatos
+    function mostrarResultado(d) {
+        if (d.status === 'exato') {
+            preencherTerritorio(d);
+            aviso('');
+            return;
+        }
+        if (d.status === 'desempatado') {
+            preencherTerritorio(d);
+            aviso(esc(d.aviso), 'info');
+            return;
+        }
+        preencherTerritorio({});
+        let html = esc(d.aviso);
+        if (d.candidatos && d.candidatos.length) {
+            html += '<div class="mt-2 d-flex flex-wrap gap-2">' + d.candidatos.map((c, i) =>
+                `<button type="button" class="btn btn-sm btn-outline-dark" data-i="${i}">` +
+                `${esc(c.bairro)} → ${esc(c.distrito)} / ${esc(c.subprefeitura)} / ${esc(c.conselho)}</button>`
+            ).join('') + '</div>';
+        }
+        aviso(html);
+        campo('territorio-aviso').querySelectorAll('button[data-i]').forEach(b =>
+            b.addEventListener('click', () => {
+                const c = d.candidatos[b.dataset.i];
+                campo('bairro_se').value = c.bairro;
+                preencherTerritorio(c);
+                aviso('Território escolhido manualmente.', 'success');
+            }));
+    }
+
+    function buscarPorCep() {
+        const digitos = inputCep.value.replace(/\D/g, '');
+        if (digitos.length !== 8 || digitos === ultimoCep) return;
+        ultimoCep = digitos;
+        const registro = inputRegistro ? inputRegistro.value.trim() : '';
+        fetch(`/api/cep/${digitos}?registro=${encodeURIComponent(registro)}`)
+            .then(r => r.json())
+            .then(d => {
+                const eraInicial = buscaInicial;
+                buscaInicial = false;
+                if (d.status === 'sede') {
+                    ['rua_se', 'bairro_se', 'distrito_se', 'subprefeitura_se', 'conselho_se'].forEach(id => campo(id).value = '');
+                    aviso(esc(d.aviso), 'info');
+                    return;
+                }
+                if (d.status === 'cep_invalido' || d.status === 'cep_nao_encontrado') {
+                    aviso(esc(d.aviso));
+                    return;
+                }
+                campo('rua_se').value = d.rua || '';
+                campo('bairro_se').value = d.bairro || '';
+                mostrarResultado(d);
+                if (eraInicial && d.status === 'exato') {
+                    aviso('Endereço e território sugeridos pelo CEP. Confira e clique em salvar.', 'info');
+                }
+            })
+            .catch(e => console.error('Erro na busca do CEP:', e));
+    }
+
+    if (inputCep) {
+        inputCep.addEventListener('input', buscarPorCep);
+        inputCep.addEventListener('change', buscarPorCep);
+    }
+
+    campo('bairro_se').addEventListener('change', () => {
+        const b = campo('bairro_se').value.trim();
+        if (!b) return;
+        const cepAtual = inputCep ? inputCep.value.replace(/\D/g, '') : '';
+        fetch(`/api/territorio?bairro=${encodeURIComponent(b)}&cep=${cepAtual}`)
+            .then(r => r.json()).then(mostrarResultado)
+            .catch(e => console.error('Erro na busca do bairro:', e));
+    });
+
+    campo('distrito_se').addEventListener('change', () => {
+        const d = campo('distrito_se').value.trim();
+        if (!d) return;
+        fetch(`/api/territorio?distrito=${encodeURIComponent(d)}`)
+            .then(r => r.json())
+            .then(r => {
+                if (r.subprefeitura) campo('subprefeitura_se').value = r.subprefeitura;
+                if (r.conselho) campo('conselho_se').value = r.conselho;
+                aviso(r.aviso ? esc(r.aviso) : '');
+            })
+            .catch(e => console.error('Erro na busca do distrito:', e));
+    });
+
+    // Programa antigo aberto na edição com CEP mas sem endereço/território salvo: já sugere
+    const camposVazios = ['rua_se', 'bairro_se', 'distrito_se', 'subprefeitura_se', 'conselho_se']
+        .every(id => !campo(id).value.trim());
+    if (inputCep && camposVazios && ultimoCep.length === 8) {
+        buscaInicial = true;
+        ultimoCep = '';
+        buscarPorCep();
+    }
+
+    // Usado pelo "Salvar e Adicionar Outro" do novo_programa.html
+    window.limparTerritorioPrograma = function () {
+        ['rua_se', 'bairro_se', 'distrito_se', 'subprefeitura_se', 'conselho_se'].forEach(id => campo(id).value = '');
+        aviso('');
+        ultimoCep = '';
+    };
+})();
+</script>

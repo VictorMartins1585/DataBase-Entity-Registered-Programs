@@ -14,7 +14,6 @@
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
 
     <style>
-        /* Tokens de Design importados do base.html */
         :root {
             --brand-primary: #1F5C4F;
             --brand-primary-dark: #164A40;
@@ -27,7 +26,7 @@
         }
 
         body {
-            background-color: var(--brand-bg);
+            background: linear-gradient(135deg, var(--brand-ink) 0%, var(--brand-primary-dark) 100%);
             color: var(--brand-ink);
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
             height: 100vh;
@@ -41,7 +40,6 @@
             font-family: 'Manrope', 'Inter', sans-serif;
         }
 
-        /* Faixa Institucional no topo da tela */
         .faixa-topo {
             position: fixed;
             top: 0;
@@ -57,14 +55,13 @@
             border-radius: 12px;
             background-color: var(--brand-surface);
             border: 1px solid var(--brand-border) !important;
-            box-shadow: 0 4px 24px rgba(22, 33, 31, 0.08);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
         }
 
         .text-brand-primary {
             color: var(--brand-primary) !important;
         }
 
-        /* Substituição do azul do Bootstrap pelo verde do sistema */
         .btn-primary {
             background-color: var(--brand-primary);
             border-color: var(--brand-primary);

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
@@ -228,12 +228,52 @@
             top: 75px;
             background-color: #198754;
         }
+        /* Texto de ajuda dos campos vazios: so na tela (na impressao a regra @media print zera) */
+        @media screen {
+            .campo-editavel:empty:before {
+                content: attr(data-placeholder);
+                font-style: italic;
+                color: #a08c3c;
+            }
+        }
+
+        /* Quadro de avisos de territorio: so aparece na tela */
+        .avisos-territorio {
+            width: 210mm;
+            margin: 0 auto 15px auto;
+            box-sizing: border-box;
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            color: #664d03;
+            padding: 10px 15px;
+            font-size: 13px;
+            border-radius: 4px;
+        }
+
+            .avisos-territorio ul {
+                margin: 6px 0;
+                padding-left: 20px;
+            }
+
+        @media print {
+            .avisos-territorio {
+                display: none;
+            }
+        }
     </style>
 </head>
 <body>
 
     <button class="btn-imprimir" onclick="window.print()">🖨️ Salvar como PDF / Imprimir</button>
     <button class="btn-imprimir btn-imagem" onclick="salvarComoImagem()">🖼️ Salvar como Imagem</button>
+
+    {% if avisos %}
+    <div class="avisos-territorio">
+        <strong>Território não confirmado automaticamente</strong> (este quadro não sai na impressão nem na imagem):
+        <ul>{% for a in avisos %}<li>{{ a }}</li>{% endfor %}</ul>
+        Corrija no cadastro da entidade/programa para não precisar digitar de novo.
+    </div>
+    {% endif %}
 
     <!-- VARIÁVEIS DE PAGINAÇÃO JINJA2 -->
     <!-- Separa os primeiros 2 serviços para a página inicial -->
@@ -280,12 +320,11 @@
             </p>
             <p class="linha-dado">
                 <span class="rotulo">Endereço:</span>
-                <!-- Retornado para o modelo original que estava funcionando -->
-                {{ rua | upper }}, {{ servico.numero_se | limpar_numero }}{{ ' - ' + servico.complemento_se if servico.complemento_se else '' }} - {{ bairro | upper }} - CEP {{ servico.cep_se }}
+                {{ (servico.rua_cert if servico.rua_cert else rua) | upper }}, {{ servico.numero_se | limpar_numero }}{{ ' - ' + servico.complemento_se if servico.complemento_se else '' }} - {{ (servico.bairro_cert if servico.bairro_cert else bairro) | upper }} - CEP {{ servico.cep_se if servico.cep_se else ong.cep }}
             </p>
             <p class="linha-dado">
                 <span class="rotulo">Conselho Tutelar:</span>
-                <span contenteditable="true" class="campo-editavel">{{ conselho | upper if conselho else 'Clique para digitar...' }}</span>
+                <span contenteditable="true" class="campo-editavel" data-placeholder="Clique para digitar...">{{ servico.conselho_cert | upper if servico.conselho_cert else '' }}</span>
             </p>
             <p class="linha-dado"><span class="rotulo">Nº Curso Aprendiz:</span> {{ servico.n_curso_aprendiz if servico.n_curso_aprendiz else '-' }}</p>
             <p class="linha-dado"><span class="rotulo">Processo SEI:</span> {{ servico.processo_sei_prog | formatar_sei if servico.processo_sei_prog else '-' }}</p>
@@ -338,12 +377,11 @@
             </p>
             <p class="linha-dado">
                 <span class="rotulo">Endereço:</span>
-                <!-- Retornado para o modelo original que estava funcionando -->
-                {{ rua | upper }}, {{ servico.numero_se | limpar_numero }}{{ ' - ' + servico.complemento_se if servico.complemento_se else '' }} - {{ bairro | upper }} - CEP {{ servico.cep_se }}
+                {{ (servico.rua_cert if servico.rua_cert else rua) | upper }}, {{ servico.numero_se | limpar_numero }}{{ ' - ' + servico.complemento_se if servico.complemento_se else '' }} - {{ (servico.bairro_cert if servico.bairro_cert else bairro) | upper }} - CEP {{ servico.cep_se if servico.cep_se else ong.cep }}
             </p>
             <p class="linha-dado">
                 <span class="rotulo">Conselho Tutelar:</span>
-                <span contenteditable="true" class="campo-editavel">{{ conselho | upper if conselho else 'Clique para digitar...' }}</span>
+                <span contenteditable="true" class="campo-editavel" data-placeholder="Clique para digitar...">{{ servico.conselho_cert | upper if servico.conselho_cert else '' }}</span>
             </p>
             <p class="linha-dado"><span class="rotulo">Nº Curso Aprendiz:</span> {{ servico.n_curso_aprendiz if servico.n_curso_aprendiz else '-' }}</p>
             <p class="linha-dado"><span class="rotulo">Processo SEI:</span> {{ servico.processo_sei_prog | formatar_sei if servico.processo_sei_prog else '-' }}</p>
@@ -369,42 +407,40 @@
     </div>
     {% endfor %}
     {% endif %}
-    <!-- ======================= SCRIPT DE GERAÇÃO DE IMAGEM ======================= -->
     <script>
         async function salvarComoImagem() {
-            // Esconde os botões flutuantes para eles não saírem na foto
             const botoes = document.querySelectorAll('.btn-imprimir');
             botoes.forEach(btn => btn.style.display = 'none');
-
-            // O segredo está aqui: querySelectorAll seleciona TODAS as páginas geradas
             const paginas = document.querySelectorAll('.folha-a4');
-
-            // Higieniza o número do registro (ex: "1234/23" vira "1234-23")
             const registro = "{{ ong.registro }}".replace(/\//g, '-') || "Novo";
 
             try {
-                // Passa por cada página encontrada e gera uma imagem
                 for (let i = 0; i < paginas.length; i++) {
                     const pagina = paginas[i];
 
-                    // Tira a sombra temporariamente para a borda da imagem ficar limpa
                     const sombraOriginal = pagina.style.boxShadow;
                     pagina.style.boxShadow = 'none';
 
-                    // Tira o screenshot da folha atual
                     const canvas = await html2canvas(pagina, {
-                        scale: 2, // Fator 2 garante alta resolução para leitura de textos
+                        scale: 2,
                         useCORS: true,
-                        backgroundColor: "#ffffff"
+                        backgroundColor: "#ffffff",
+                        onclone: function(documentoClonado) {
+                            const campos = documentoClonado.querySelectorAll('.campo-editavel');
+                            campos.forEach(campo => {
+                                campo.removeAttribute('data-placeholder');
+                            campo.style.backgroundColor = 'transparent';
+                                campo.style.border = 'none';
+                                campo.style.color = 'black';
+                                campo.style.padding = '0';
+                            });
+                        }
                     });
 
-                    // Restaura a sombra da página no navegador
                     pagina.style.boxShadow = sombraOriginal;
 
-                    // Prepara e força o download da imagem PNG
                     const link = document.createElement('a');
 
-                    // Se houver mais de uma página, coloca o número dela no nome do arquivo
                     if (paginas.length > 1) {
                         link.download = `Certificado_${registro}_Pagina_${i + 1}.png`;
                     } else {
@@ -414,7 +450,6 @@
                     link.href = canvas.toDataURL('image/png');
                     link.click();
 
-                    // Aguarda 500 milissegundos antes de baixar a próxima para não ser bloqueado pelo navegador
                     await new Promise(resolve => setTimeout(resolve, 500));
                 }
 
@@ -422,7 +457,6 @@
                 console.error("Erro ao gerar a imagem: ", erro);
                 alert("Ocorreu um erro ao tentar salvar a imagem. Verifique o console do navegador.");
             } finally {
-                // Devolve os botões para a tela, dando erro ou não
                 botoes.forEach(btn => btn.style.display = 'block');
             }
         }

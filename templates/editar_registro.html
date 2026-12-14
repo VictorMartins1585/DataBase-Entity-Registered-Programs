@@ -85,7 +85,11 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Solicitação</label>
-                    <input type="text" name="solicitacao" class="form-control" value="{{ reg.solicitacao if reg.solicitacao else '' }}">
+                    <select name="solicitacao" id="solicitacao" class="form-select" required>
+                        <option value="Concessão" {{ 'selected' if reg.solicitacao == 'Concessão' else '' }}>Concessão</option>
+                        <option value="Atualização" {{ 'selected' if reg.solicitacao == 'Atualização' else '' }}>Atualização</option>
+                        <option value="Renovação" {{ 'selected' if reg.solicitacao == 'Renovação' else '' }}>Renovação</option>
+                    </select>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Processo Físico</label>

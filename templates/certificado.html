@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
@@ -88,7 +88,7 @@
             border: 1px dashed #ffc107;
             padding: 2px 5px;
             color: #665c00;
-            display: block;
+            display: inline-block;
             min-height: 20px;
         }
 
@@ -249,12 +249,52 @@
             top: 75px;
             background-color: #198754;
         }
+        /* Texto de ajuda dos campos vazios: so na tela (na impressao a regra @media print zera) */
+        @media screen {
+            .campo-editavel:empty:before {
+                content: attr(data-placeholder);
+                font-style: italic;
+                color: #a08c3c;
+            }
+        }
+
+        /* Quadro de avisos de territorio: so aparece na tela */
+        .avisos-territorio {
+            width: 210mm;
+            margin: 0 auto 15px auto;
+            box-sizing: border-box;
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            color: #664d03;
+            padding: 10px 15px;
+            font-size: 13px;
+            border-radius: 4px;
+        }
+
+            .avisos-territorio ul {
+                margin: 6px 0;
+                padding-left: 20px;
+            }
+
+        @media print {
+            .avisos-territorio {
+                display: none;
+            }
+        }
     </style>
 </head>
 <body>
 
     <button class="btn-imprimir" onclick="window.print()">🖨️ Salvar como PDF / Imprimir</button>
     <button class="btn-imprimir btn-imagem" onclick="salvarComoImagem()">🖼️ Salvar como Imagem</button>
+
+    {% if avisos %}
+    <div class="avisos-territorio">
+        <strong>Território não confirmado automaticamente</strong> (este quadro não sai na impressão nem na imagem):
+        <ul>{% for a in avisos %}<li>{{ a }}</li>{% endfor %}</ul>
+        Corrija no cadastro da entidade/programa para não precisar digitar de novo.
+    </div>
+    {% endif %}
 
     <div class="folha-a4">
 
@@ -277,18 +317,18 @@
         <p class="linha-dado"><span class="rotulo">Endereço:</span> {{ rua | upper }}, {{ ong.numero | limpar_numero }} - {{ bairro | upper }} - CEP {{ ong.cep }}</p>
         <p class="linha-dado">
             <span class="rotulo">Distrito:</span>
-            <span contenteditable="true" class="campo-editavel">{{ distrito | upper if distrito else 'Clique para digitar o Distrito...' }}</span>
+            <span contenteditable="true" class="campo-editavel" data-placeholder="Clique para digitar o Distrito...">{{ distrito | upper if distrito else '' }}</span>
         </p>
         <p class="linha-dado">
             <span class="rotulo">Subprefeitura:</span>
-            <span contenteditable="true" class="campo-editavel">{{ subprefeitura | upper if subprefeitura else 'Clique para digitar a Subprefeitura...' }}</span>
+            <span contenteditable="true" class="campo-editavel" data-placeholder="Clique para digitar a Subprefeitura...">{{ subprefeitura | upper if subprefeitura else '' }}</span>
         </p>
         <p class="linha-dado"><span class="rotulo">Telefone:</span> {{ ong.telefone1 if ong.telefone1 else '' }}{% if ong.celular %} / {{ ong.celular }}{% endif %}</p>
         <p class="linha-dado"><span class="rotulo">E-mail:</span> {{ ong.email if ong.email else '' }}</p>
         <p class="linha-dado"><span class="rotulo">Site:</span> {{ ong.site if ong.site else '' }}</p>
         <p class="linha-dado">
             <span class="rotulo">Conselho Tutelar:</span>
-            <span contenteditable="true" class="campo-editavel">{{ conselho | upper if conselho else 'Clique para digitar o Conselho...' }}</span>
+            <span contenteditable="true" class="campo-editavel" data-placeholder="Clique para digitar o Conselho...">{{ conselho | upper if conselho else '' }}</span>
         </p>
         <p class="linha-dado"><span class="rotulo">Presidência:</span> {{ ong.presidencia if ong.presidencia else '' }}</p>
 
@@ -326,33 +366,36 @@
     </div>
     <script>
         async function salvarComoImagem() {
-            // Esconde os botões flutuantes para eles não saírem na foto
             const botoes = document.querySelectorAll('.btn-imprimir');
             botoes.forEach(btn => btn.style.display = 'none');
 
-            // Seleciona a folha principal do certificado
             const certificado = document.querySelector('.folha-a4');
 
-            // Higieniza o número do registro (ex: "1234/23" vira "1234-23") para usar no nome do arquivo
-            // Caso o registro venha vazio, coloca "Novo"
             const registro = "{{ ong.registro }}".replace(/\//g, '-') || "Novo";
 
             try {
-                // Tira a sombra temporariamente para a borda da imagem ficar limpa
                 const sombraOriginal = certificado.style.boxShadow;
                 certificado.style.boxShadow = 'none';
 
-                // Tira o screenshot da div inteira
                 const canvas = await html2canvas(certificado, {
-                    scale: 2, // Fator 2 garante alta resolução para leitura de textos
+                    scale: 2, 
                     useCORS: true,
-                    backgroundColor: "#ffffff"
+                    backgroundColor: "#ffffff",
+                    onclone: function(documentoClonado) {
+                        const campos = documentoClonado.querySelectorAll('.campo-editavel');
+                        campos.forEach(campo => {
+                            campo.removeAttribute('data-placeholder');
+                            campo.style.backgroundColor = 'transparent';
+                            campo.style.border = 'none';
+                            campo.style.color = 'black';
+                            campo.style.padding = '0';
+                            campo.style.display = 'inline';
+                        });
+                    }
                 });
 
-                // Restaura a sombra da página no navegador
                 certificado.style.boxShadow = sombraOriginal;
 
-                // Força o download da imagem PNG
                 const link = document.createElement('a');
                 link.download = `Certificado_${registro}.png`;
                 link.href = canvas.toDataURL('image/png');
@@ -362,7 +405,6 @@
                 console.error("Erro ao gerar a imagem: ", erro);
                 alert("Ocorreu um erro ao tentar salvar a imagem. Verifique o console do navegador.");
             } finally {
-                // Devolve os botões para a tela, dando erro ou não
                 botoes.forEach(btn => btn.style.display = 'block');
             }
         }

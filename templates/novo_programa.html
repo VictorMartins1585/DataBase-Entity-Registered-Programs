@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 
 {% block content %}
 <div class="d-flex align-items-center gap-3 mb-4">
@@ -35,7 +35,7 @@
                 </div>
                 <div class="col-md-5">
                     <label class="form-label fw-bold">Nome do Serviço / Programa</label>
-                    <input type="text" name="servico_programa" class="form-control">
+                    <input type="text" name="servico_programa" class="form-control" style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase();">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">CNPJ do Programa</label>
@@ -49,7 +49,7 @@
                     <input type="text" name="id_programa" class="form-control">
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-bold">Situação Secundária</label>
+                    <label class="form-label fw-bold">Situação do Registro</label>
                     <input type="text" name="situacao2" class="form-control" placeholder="Status do Termo/Convênio">
                 </div>
             </div>
@@ -59,11 +59,40 @@
             <div class="row mb-4">
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Tipo de Serviço</label>
-                    <input type="text" name="tipo_se" class="form-control" required>
+                    <select name="tipo_se" class="form-select" required>
+                        <option value="" disabled selected>Selecione o Tipo...</option>
+                        <option value="CEI">CEI</option>
+                        <option value="CCA">CCA</option>
+                        <option value="CJ">CJ</option>
+                        <option value="SAICA">SAICA</option>
+                        <option value="NAISPD">NAISPD</option>
+                        <option value="SAFPD">SAFPD</option>
+                        <option value="APRENDIZ">APRENDIZ</option>
+                        <option value="OASF">OASF</option>
+                        <option value="SPVV">SPVV</option>
+                        <option value="CEDESP">CEDESP</option>
+                        <option value="CASA LAR">CASA LAR</option>
+                        <option value="SASF">SASF</option>
+                        <option value="MSE/MA">MSE/MA</option>
+                        <option value="CIRCO ESCOLA">CIRCO ESCOLA</option>
+                        <option value="SCFV">SCFV</option>
+                        <option value="OFICINAS">OFICINAS</option>
+                        <option value="PAEFI">PAEFI</option>
+                        <option value="OUTROS">OUTROS</option>
+                    </select>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Regime de Atendimento</label>
-                    <input type="text" name="regime_atendimento" class="form-control" required>
+                    <select name="regime_atendimento" class="form-select" required>
+                        <option value="" disabled selected>Selecione o Regime...</option>
+                        <option value="APOIO SOCIOEDUCATIVO EM MEIO ABERTO">APOIO SOCIOEDUCATIVO EM MEIO ABERTO</option>
+                        <option value="ACOLHIMENTO INSTITUCIONAL">ACOLHIMENTO INSTITUCIONAL</option>
+                        <option value="ORIENTAÇÃO E APOIO SOCIOFAMILIAR">ORIENTAÇÃO E APOIO SOCIOFAMILIAR</option>
+                        <option value="SERVIÇO DE CONVIVENCIA E FORTALECIMENTO DE VÍNCULOS">SERVIÇO DE CONVIVENCIA E FORTALECIMENTO DE VÍNCULOS</option>
+                        <option value="LIBERDADE ASSISTIDA">LIBERDADE ASSISTIDA</option>
+                        <option value="COLOCAÇÃO FAMILIAR">COLOCAÇÃO FAMILIAR</option>
+                        <option value="OUTROS">OUTROS</option>
+                    </select>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-bold">Faixa Etária</label>
@@ -73,10 +102,15 @@
             <div class="row mb-4">
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Perfil / Atendidos</label>
-                    <input type="text" name="atendidos" class="form-control" placeholder="Ex: Crianças, Idosos, Gestantes..." required>
+                    <select name="atendidos" class="form-select" required>
+                        <option value="" disabled selected>Selecione o Público...</option>
+                        <option value="CRIANÇAS">CRIANÇAS</option>
+                        <option value="ADOLESCENTES">ADOLESCENTES</option>
+                        <option value="CRIANÇAS E ADOLESCENTES">CRIANÇAS E ADOLESCENTES</option>
+                    </select>
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-bold">Capacidade Máxima (Número)</label>
+                    <label class="form-label fw-bold">Número de Atendidos</label>
                     <input type="text" name="numero_atendidos" class="form-control">
                 </div>
             </div>
@@ -105,6 +139,7 @@
                     <input type="text" name="celular_se" class="form-control" oninput="mascaraTelefone(this)" maxlength="15" placeholder="(11) 90000-0000">
                 </div>
             </div>
+            {% include '_territorio_programa.html' %}
             <hr>
 
             <h5 class="mb-3 text-primary"><i class="fa-solid fa-file-shield"></i> Vistorias e Laudos</h5>
@@ -118,7 +153,7 @@
                     <input type="date" name="laudo_hab" class="form-control">
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label fw-bold">Laudo de Segurança</label>
+                    <label class="form-label fw-bold">Licença Sanitária COVISA/CMVS</label>
                     <input type="date" name="laudo_seg" class="form-control">
                 </div>
                 <div class="col-md-3">
@@ -156,11 +191,11 @@
             <div class="row mb-4">
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Data RO</label>
-                    <input type="date" name="data_ro_se" id="data_ro_se" class="form-control">
+                    <input type="date" name="data_ro_se" id="data_ro_se" class="form-control" required>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Vencimento</label>
-                    <input type="date" name="vencimento_prog_se" id="vencimento_prog_se" class="form-control">
+                    <input type="date" name="vencimento_prog_se" id="vencimento_prog_se" class="form-control" required>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Data D.O.</label>
@@ -168,66 +203,86 @@
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-bold">Pág. D.O.</label>
-                    <input type="text" name="pag_do_se"  class="form-control">
+                    <input type="text" name="pag_do_se" class="form-control">
                 </div>
             </div>
             <div class="row mb-4">
                 <div class="col-md-6">
                     <label class="form-label fw-bold">Protocolo</label>
-                    <input type="date" name="protocolo_se" id="protocolo_se" class="form-control">
+                    <input type="date" name="protocolo_se" id="protocolo_se" class="form-control" required>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label fw-bold">CPR</label>
-                    <input type="date" name="cpr_se" id="cpr_se" class="form-control">
+                    <input type="date" name="cpr_se" id="cpr_se" class="form-control" required>
                 </div>
             </div>
 
             <hr>
-            <div class="d-flex justify-content-end">
-                <button type="submit" class="btn btn-success px-5 py-2 fs-5">
-                    <i class="fa-solid fa-floppy-disk"></i> Gravar Programa
+            <div id="form-botoes" class="d-flex justify-content-end gap-3">
+
+                <button type="button" onclick="salvarEmLote()" class="btn btn-warning px-4 py-2 fs-5 fw-bold shadow-sm">
+                    <i class="fa-solid fa-layer-group"></i> Salvar e Adicionar Outro
+                </button>
+
+                <button type="submit" class="btn btn-success px-5 py-2 fs-5 shadow-sm">
+                    <i class="fa-solid fa-floppy-disk"></i> Gravar e Sair
                 </button>
             </div>
         </form>
     </div>
 </div>
 <script>
-    function buscarDadosEntidade() {
-        let registro = document.getElementById('registro_se').value.trim();
+// Último ID preenchido automaticamente. Se o usuário trocar de entidade e o campo ainda
+// tiver o ID automático da anterior, ele é trocado; se o usuário digitou outro, é mantido.
+let idAutomatico = null;
 
-        if (registro.length > 0) {
+function buscarDadosEntidade() {
+    let registro = document.getElementById('registro_se').value.trim();
 
-            fetch(`/api/dados_registro?registro=${encodeURIComponent(registro)}`)
-                .then(response => response.json())
-                .then(data => {
-                    if (!data.erro) {
-                        if (document.getElementById('cnpj_prog')) {
-                            let cnpjBruto = data.cnpj || "";
+    if (registro.length > 0) {
 
-                            let cnpjLimpo = cnpjBruto.replace(/\D/g, "");
+        fetch(`/api/dados_registro?registro=${encodeURIComponent(registro)}`)
+            .then(response => response.json())
+            .then(data => {
+                if (!data.erro) {
+                    // 1. Puxa o CNPJ da matriz
+                    if (document.getElementById('cnpj_prog')) {
+                        let cnpjBruto = data.cnpj || "";
+                        let cnpjLimpo = cnpjBruto.replace(/\D/g, "");
 
-                            if (cnpjLimpo.length === 14) {
-                                cnpjBruto = cnpjLimpo.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
-                            }
-
-                            document.getElementById('cnpj_prog').value = cnpjBruto;
+                        if (cnpjLimpo.length === 14) {
+                            cnpjBruto = cnpjLimpo.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
                         }
-                    } else {
-                        document.getElementById('alerta-container').innerHTML = `
+                        document.getElementById('cnpj_prog').value = cnpjBruto;
+                    }
+
+                    // 2. NOVA FUNÇÃO: Preenche o ID da Letra Automaticamente
+                    const campoIdPrograma = document.querySelector('[name="id_programa"]');
+                    if (campoIdPrograma && data.proximo_id) {
+                        // Só preenche se o campo estiver vazio (ou com o ID automático de outra entidade),
+                        // para não apagar se o usuário já tiver digitado
+                        if (campoIdPrograma.value === '' || campoIdPrograma.value === idAutomatico) {
+                            campoIdPrograma.value = data.proximo_id;
+                            idAutomatico = data.proximo_id;
+                        }
+                    }
+
+                } else {
+                    document.getElementById('alerta-container').innerHTML = `
                             <div class="alert alert-warning alert-dismissible fade show shadow-sm" role="alert">
                                 <i class="fa-solid fa-circle-exclamation"></i> <strong>Atenção:</strong> A entidade <b>${registro}</b> não foi encontrada na base. Verifique se o número foi digitado corretamente.
                                 <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                             </div>
                         `;
 
-                        if (document.getElementById('cnpj_prog')) document.getElementById('cnpj_prog').value = "";
-                    }
-                })
-                .catch(error => {
-                    console.error("Erro na busca:", error);
-                });
-        }
+                    if (document.getElementById('cnpj_prog')) document.getElementById('cnpj_prog').value = "";
+                }
+            })
+            .catch(error => {
+                console.error("Erro na busca:", error);
+            });
     }
+}
 </script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
@@ -286,5 +341,74 @@
 
         campo.value = valor;
     }
+</script>
+<script>
+        function salvarEmLote() {
+            const form = document.querySelector('form');
+
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const formData = new FormData(form);
+
+            const btnContainer = document.getElementById('form-botoes');
+            btnContainer.style.opacity = '0.5';
+            btnContainer.style.pointerEvents = 'none';
+
+            fetch('/programa/novo?modo=lote', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json().catch(() => ({})).then(dados => ({ response, dados })))
+            .then(({ response, dados }) => {
+                if (response.ok && dados.ok) {
+                    const idTexto = dados.id_salvo ? ` (ID <b>${dados.id_salvo}</b>)` : '';
+                    document.getElementById('alerta-container').innerHTML = `
+                        <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                            <i class="fa-solid fa-circle-check"></i> <strong>Sucesso!</strong> O programa <b>${formData.get('servico_programa')}</b>${idTexto} foi salvo. Você já pode digitar os dados do próximo abaixo.
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    `;
+
+                    const camposParaLimpar = [
+                        'servico_programa', 'id_programa', 'tipo_se', 'regime_atendimento',
+                        'faixa_etaria', 'atendidos', 'numero_atendidos', 'cep_se', 'numero_se',
+                        'complemento_se', 'telefone_se', 'celular_se', 'avcb', 'laudo_hab',
+                        'laudo_seg', 'licenca_pmsp', 'termo_convenio', 'situacao2',
+                        'processo_sei_prog', 'proc_prog_atualizacao',
+                        'pag_do_se'
+                    ];
+
+                    camposParaLimpar.forEach(nome => {
+                        const campo = document.querySelector(`[name="${nome}"]`);
+                        if(campo) campo.value = '';
+                    });
+                    if (window.limparTerritorioPrograma) window.limparTerritorioPrograma();
+
+                    // Já deixa o próximo ID da mesma entidade no campo
+                    const campoId = document.querySelector('[name="id_programa"]');
+                    if (campoId && dados.proximo_id) {
+                        campoId.value = dados.proximo_id;
+                        idAutomatico = dados.proximo_id;
+                    }
+
+                    document.querySelector('[name="servico_programa"]').focus();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+                } else {
+                    alert(dados.erro ? "Erro: " + dados.erro : "Ocorreu um erro ao salvar o programa. Tente usar o botão 'Gravar e Sair'.");
+                }
+            })
+            .catch(error => {
+                console.error('Erro:', error);
+                alert("Erro de conexão. Verifique se o servidor está rodando.");
+            })
+            .finally(() => {
+                btnContainer.style.opacity = '1';
+                btnContainer.style.pointerEvents = 'auto';
+            });
+        }
 </script>
 {% endblock %}

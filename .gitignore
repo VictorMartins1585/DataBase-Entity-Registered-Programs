@@ -16,3 +16,13 @@ Fazer_Backup.bat
 
 # Segredos
 .env
+
+# Exemplo de configuração pode ir para o git (sem valores)
+!.env.example
+
+# Relatórios e caches gerados com dados reais
+*.xlsx
+cache_ceps.json
+
+# Configuração local do Claude Code
+.claude/

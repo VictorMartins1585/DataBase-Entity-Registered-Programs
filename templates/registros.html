@@ -1,6 +1,8 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 
 {% block content %}
+{# Filtros de data que precisam ir junto nos links (situação, paginação), para não se perderem #}
+{% set filtros_data = ('&data_ro=' ~ (data_ro|urlencode) if data_ro else '') ~ ('&data_cpr=' ~ (data_cpr|urlencode) if data_cpr else '') ~ ('&zona=' ~ (zona|urlencode) if zona else '') %}
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div class="d-flex align-items-center gap-3">
         <h2 class="mb-0 text-dark fw-bold">Gestão de Registros</h2>
@@ -8,7 +10,24 @@
     </div>
 
     <div class="d-flex gap-2">
-        <a href="{{ url_for('exportar_registros_excel', busca=busca, status=status) }}" class="btn btn-outline-success shadow-sm fw-semibold" title="Exportar os registros filtrados para Excel">
+        {% if data_ro %}
+        {# Com Data RO filtrada: a tabela sai com os registros dessa data, como estão na lista abaixo #}
+        <a href="{{ url_for('exportar_tabela_registros_ro', busca=busca, data_ro=data_ro, status=status) }}" class="btn btn-warning shadow-sm fw-bold text-dark" title="Gerar planilha para Publicação com os registros desta data de RO (qualquer situação)">
+            <i class="fa-solid fa-table"></i> Gerar Tabela RO de {{ data_ro | data_br }}
+        </a>
+        {% elif status|upper == 'AGUARDANDO RO' %}
+        <a href="{{ url_for('exportar_tabela_registros_ro', busca=busca) }}" class="btn btn-warning shadow-sm fw-bold text-dark" title="Gerar planilha formatada para Publicação">
+            <i class="fa-solid fa-table"></i> Gerar Tabela RO
+        </a>
+        {% endif %}
+
+        {% if status|upper == 'ATIVO' %}
+        <a href="/registros/relatorio-ativos-conselho" target="_blank" class="btn btn-success shadow-sm fw-bold text-white" title="Gerar Relatório em PDF dividido por Conselho Tutelar">
+            <i class="fa-solid fa-file-pdf"></i> Relatório por Conselho Tutelar
+        </a>
+        {% endif %}
+
+        <a href="{{ url_for('exportar_registros_excel', busca=busca, status=status, data_ro=data_ro, data_cpr=data_cpr, zona=zona) }}" class="btn btn-outline-success shadow-sm fw-semibold" title="Exportar os registros filtrados para Excel">
             <i class="fa-solid fa-file-excel"></i> Exportar Excel
         </a>
 
@@ -27,16 +46,46 @@
                 {% endif %}
 
                 <div class="input-group shadow-sm">
+                    <!-- Ícone de lupa -->
                     <span class="input-group-text bg-white border-primary text-primary">
                         <i class="fa-solid fa-magnifying-glass"></i>
                     </span>
-                    <input type="text" name="busca" class="form-control border-primary border-start-0 ps-0"
-                           placeholder="Buscar por Registro, Processo ou Solicitação..." value="{{ busca }}"
-                           style="box-shadow: none;">
-                    <button type="submit" class="btn btn-primary px-4 fw-semibold">Buscar</button>
 
-                    {% if busca %}
-                    <a href="/registros{% if status %}?status={{ status }}{% endif %}" class="btn btn-outline-danger px-3 d-flex align-items-center" title="Limpar Busca">
+                    <!-- Barra de Texto -->
+                    <input type="text" name="busca" class="form-control border-primary border-start-0 ps-0"
+                           placeholder="Buscar por Registro, Solicitação, Processo SEI..."
+                           value="{{ busca }}"
+                           style="box-shadow: none;">
+
+                    <!-- NOVO: Filtro de Data RO -->
+                    <span class="input-group-text bg-white border-primary text-primary fw-bold border-start-0 border-end-0">
+                        Data RO:
+                    </span>
+                    <input type="date" name="data_ro" class="form-control border-primary border-start-0 border-end-0" value="{{ data_ro }}" title="Filtrar por data exata de RO" style="max-width: 140px;">
+
+                    <!-- Filtro de Data CPR -->
+                    <span class="input-group-text bg-white border-primary text-primary fw-bold border-start-0 border-end-0">
+                        Data CPR:
+                    </span>
+                    <input type="date" name="data_cpr" class="form-control border-primary border-end-0" value="{{ data_cpr }}" title="Filtrar por data exata de CPR" style="max-width: 140px;">
+                    <!-- Filtro de Zona de SP -->
+                    <span class="input-group-text bg-white border-primary text-primary fw-bold border-start-0 border-end-0">
+                        Zona:
+                    </span>
+                    <select name="zona" class="form-select border-primary" title="Filtrar por zona de São Paulo (pela subprefeitura ou, se vazia, pelo CEP)" style="max-width: 150px;" onchange="this.form.submit()">
+                        <option value="">Todas</option>
+                        {% for z in zonas %}
+                        <option value="{{ z }}" {% if zona == z %}selected{% endif %}>{{ z }}</option>
+                        {% endfor %}
+                        <option value="SEM_ZONA" {% if zona == 'SEM_ZONA' %}selected{% endif %}>Sem zona</option>
+                    </select>
+
+                    <!-- Botão Buscar -->
+                    <button class="btn btn-primary px-4 fw-semibold" type="submit">Buscar</button>
+
+                    <!-- Atualizado: Botão Limpar -->
+                    {% if busca or data_ro or data_cpr or zona %}
+                    <a href="/registros{% if status %}?status={{ status }}{% endif %}" class="btn btn-outline-danger px-3 d-flex align-items-center" title="Limpar filtros">
                         <i class="fa-solid fa-xmark me-1"></i> Limpar
                     </a>
                     {% endif %}
@@ -46,19 +95,19 @@
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 <span class="text-muted fw-bold small me-2"><i class="fa-solid fa-filter"></i> Filtrar Situação:</span>
 
-                <a href="/registros?busca={{ busca }}" class="btn btn-sm {% if not status %}btn-secondary{% else %}btn-outline-secondary{% endif %} rounded-pill fw-bold">
+                <a href="/registros?busca={{ busca|urlencode }}{{ filtros_data }}" class="btn btn-sm {% if not status %}btn-secondary{% else %}btn-outline-secondary{% endif %} rounded-pill fw-bold">
                     Todos
                 </a>
-                <a href="/registros?status=ATIVO&busca={{ busca }}" class="btn btn-sm {% if status|upper == 'ATIVO' %}btn-success{% else %}btn-outline-success{% endif %} rounded-pill fw-bold">
+                <a href="/registros?status=ATIVO&busca={{ busca|urlencode }}{{ filtros_data }}" class="btn btn-sm {% if status|upper == 'ATIVO' %}btn-success{% else %}btn-outline-success{% endif %} rounded-pill fw-bold">
                     🟢 Ativos
                 </a>
-                <a href="/registros?status=AGUARDANDO RO&busca={{ busca }}" class="btn btn-sm {% if status|upper == 'AGUARDANDO RO' %}btn-warning text-dark{% else %}btn-outline-warning text-dark{% endif %} rounded-pill fw-bold">
+                <a href="/registros?status=AGUARDANDO RO&busca={{ busca|urlencode }}{{ filtros_data }}" class="btn btn-sm {% if status|upper == 'AGUARDANDO RO' %}btn-warning text-dark{% else %}btn-outline-warning text-dark{% endif %} rounded-pill fw-bold">
                     🟡 Aguardando RO
                 </a>
-                <a href="/registros?status=A_VENCER&busca={{ busca }}" class="btn btn-sm {% if status|upper == 'A_VENCER' %}btn-info text-dark{% else %}btn-outline-info text-dark{% endif %} rounded-pill fw-bold" title="Vence nos próximos 90 dias">
+                <a href="/registros?status=A_VENCER&busca={{ busca|urlencode }}{{ filtros_data }}" class="btn btn-sm {% if status|upper == 'A_VENCER' %}btn-info text-dark{% else %}btn-outline-info text-dark{% endif %} rounded-pill fw-bold" title="Vence nos próximos 90 dias">
                     🔵 A Vencer (90 dias)
                 </a>
-                <a href="/registros?status=VENCIDO&busca={{ busca }}" class="btn btn-sm {% if status|upper == 'VENCIDO' %}btn-danger{% else %}btn-outline-danger{% endif %} rounded-pill fw-bold">
+                <a href="/registros?status=VENCIDO&busca={{ busca|urlencode }}{{ filtros_data }}" class="btn btn-sm {% if status|upper == 'VENCIDO' %}btn-danger{% else %}btn-outline-danger{% endif %} rounded-pill fw-bold">
                     🔴 Vencidos
                 </a>
 
@@ -66,6 +115,17 @@
                 <span class="btn btn-sm btn-white rounded-pill fw-0 d-none">{{ status|upper }}</span>
                 {% endif %}
             </div>
+
+            {% if status|upper == 'AGUARDANDO RO' and not data_ro %}
+            <div class="small text-muted mt-3">
+                <i class="fa-solid fa-circle-info"></i>
+                No dia da RO os registros passam sozinhos para <strong>Ativo</strong> e somem deste filtro.
+                Se a tabela não foi gerada a tempo:
+                <a href="/registros?data_ro={{ hoje }}" class="fw-bold">ver os registros da RO de hoje</a>,
+                ou clique em <strong>Todos</strong>, escolha a data em <strong>Data RO</strong> e clique em <strong>Buscar</strong>.
+                Aí aparece o botão <strong>Gerar Tabela RO</strong> daquela data.
+            </div>
+            {% endif %}
 
         </div>
     </div>
@@ -79,6 +139,7 @@
                         <th>Situação</th>
                         <th>Data RO</th>
                         <th>Vencimento</th>
+                        <th>CPR</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -103,6 +164,7 @@
                         </td>
                         <td>{{ reg.data_ro | formatardata | data_br }}</td>
                         <td>{{ reg.vencimento | formatardata | data_br }}</td>
+                        <td>{{ reg.cpr | formatardata | data_br }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -111,13 +173,13 @@
                 <ul class="pagination justify-content-center">
 
                     <li class="page-item {% if not registros.has_prev %}disabled{% endif %}">
-                        <a class="page-link" href="{{ url_for('listar_registros', page=registros.prev_num, busca=busca, status=status) }}">Anterior</a>
+                        <a class="page-link" href="{{ url_for('listar_registros', page=registros.prev_num, busca=busca, status=status, data_ro=data_ro, data_cpr=data_cpr, zona=zona) }}">Anterior</a>
                     </li>
 
                     {% for page_num in registros.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
                     {% if page_num %}
                     <li class="page-item {% if page_num == registros.page %}active{% endif %}">
-                        <a class="page-link" href="{{ url_for('listar_registros', page=page_num, busca=busca, status=status) }}">{{ page_num }}</a>
+                        <a class="page-link" href="{{ url_for('listar_registros', page=page_num, busca=busca, status=status, data_ro=data_ro, data_cpr=data_cpr, zona=zona) }}">{{ page_num }}</a>
                     </li>
                     {% else %}
                     <li class="page-item disabled"><span class="page-link">...</span></li>
@@ -125,7 +187,7 @@
                     {% endfor %}
 
                     <li class="page-item {% if not registros.has_next %}disabled{% endif %}">
-                        <a class="page-link" href="{{ url_for('listar_registros', page=registros.next_num, busca=busca, status=status) }}">Próximo</a>
+                        <a class="page-link" href="{{ url_for('listar_registros', page=registros.next_num, busca=busca, status=status, data_ro=data_ro, data_cpr=data_cpr, zona=zona) }}">Próximo</a>
                     </li>
                 </ul>
             </nav>

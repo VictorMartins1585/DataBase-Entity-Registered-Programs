@@ -48,18 +48,45 @@
             </thead>
             <tbody>
                 {% for ong in entidades.items %}
-                <tr>
                 <tr onclick="window.location.href='/entidade/{{ ong.registro }}'" style="cursor: pointer;">
 
-                    <td><strong>{{ ong.registro }}</strong></td>
-                    <td><strong>{{ ong.nome_ong }}</strong></td>
-                    <td class="cnpj-mask">{{ ong.cnpj }}</td>
+                    <td>
+                        <div class="d-flex align-items-center">
+                            <strong>{{ ong.registro }}</strong>
+                            <button type="button" class="btn btn-sm btn-light border-0 ms-2 text-secondary flex-shrink-0"
+                                    data-texto="{{ ong.registro }}"
+                                    onclick="copiarTexto(event)"
+                                    title="Copiar Registro">
+                                <i class="fa-regular fa-copy"></i>
+                            </button>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center">
+                            <strong>{{ ong.nome_ong }}</strong>
+                            <button type="button" class="btn btn-sm btn-light border-0 ms-2 text-secondary flex-shrink-0"
+                                    data-texto="{{ ong.nome_ong }}"
+                                    onclick="copiarTexto(event)"
+                                    title="Copiar Nome">
+                                <i class="fa-regular fa-copy"></i>
+                            </button>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="d-flex align-items-center">
+                            <span class="cnpj-mask">{{ ong.cnpj }}</span>
+                            <button type="button" class="btn btn-sm btn-light border-0 ms-2 text-secondary flex-shrink-0"
+                                    data-texto="{{ ong.cnpj }}"
+                                    onclick="copiarTexto(event)"
+                                    title="Copiar CNPJ">
+                                <i class="fa-regular fa-copy"></i>
+                            </button>
+                        </div>
+                    </td>
                     <td>{{ ong.presidencia }}</td>
 
                     <td class="text-end">
-                        <a href="/entidade/{{ ong.registro }}">
-
-                        </a>
+                        <a href="/entidade/{{ ong.registro }}"></a>
                     </td>
                 </tr>
                 {% endfor %}
@@ -103,5 +130,61 @@
             }
         }
     }
+</script>
+<script>
+        function copiarTexto(event) {
+            // Trava o clique para não acionar o redirecionamento da linha
+            event.stopPropagation();
+            event.preventDefault();
+
+            // Pega o botão clicado, o texto escondido nele e o ícone
+            const btn = event.currentTarget;
+            const textoParaCopiar = btn.getAttribute('data-texto');
+            const icone = btn.querySelector('i');
+
+            // Função isolada para fazer a animação do check verde
+            const mostrarEfeitoSucesso = () => {
+                if (icone) {
+                    icone.className = 'fa-solid fa-check text-success';
+                    setTimeout(() => {
+                        icone.className = 'fa-regular fa-copy text-secondary';
+                    }, 1500);
+                }
+            };
+
+            // Verifica se o navegador aceita a cópia moderna (geralmente HTTPS ou localhost)
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(textoParaCopiar)
+                    .then(mostrarEfeitoSucesso)
+                    .catch(err => console.error('Erro na API moderna: ', err));
+            } else {
+                // PLANO B (Fallback) perfeito para redes locais HTTP
+                const textArea = document.createElement("textarea");
+                textArea.value = textoParaCopiar;
+
+                // Esconde o campo de texto para o usuário não ver
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                textArea.style.top = "0";
+                document.body.appendChild(textArea);
+
+                textArea.focus();
+                textArea.select();
+
+                try {
+                    // Executa a cópia de forma "antiga", que os navegadores sempre aceitam
+                    const sucesso = document.execCommand('copy');
+                    if (sucesso) {
+                        mostrarEfeitoSucesso();
+                    }
+                } catch (err) {
+                    console.error('Erro no fallback de cópia: ', err);
+                    alert('Ocorreu um problema ao copiar o texto no seu navegador.');
+                }
+
+                // Remove o campo invisível para não sujar a página
+                document.body.removeChild(textArea);
+            }
+        }
 </script>
 {% endblock %}

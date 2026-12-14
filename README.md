@@ -24,3 +24,19 @@ This is a robust web application developed to streamline the management of entit
 1. **Clone the repository:**
    ```bash
    git clone [https://github.com/VictorMartins1585/DataBase-Entity-Registered-Programs.git](https://github.com/VictorMartins1585/DataBase-Entity-Registered-Programs.git)
+
+## 🔐 Configuration (.env)
+
+Secrets are not stored in the code. The app reads them from a `.env` file in the project folder, which is ignored by git.
+
+1. Copy `.env.example` to `.env`.
+2. Fill in `FLASK_SECRET_KEY` with a random value:
+   ```bash
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
+3. Fill in `SENHA_SISTEMA_HASH` with the hash of the access password:
+   ```bash
+   python -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('YOUR_PASSWORD'))"
+   ```
+
+If either value is missing, the app stops at startup with a message saying which one.
