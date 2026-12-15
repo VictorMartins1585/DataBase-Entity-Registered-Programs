@@ -1,0 +1,5 @@
+root = true
+
+# Salvar sem BOM: o BOM antes do {% extends %} gerava um espaco em branco no topo das paginas
+[*.{html,py,css,js}]
+charset = utf-8

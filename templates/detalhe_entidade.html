@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -72,7 +72,7 @@
             </div>
             <div class="col-md-2">
                 <p class="text-muted mb-1 fw-bold">Número</p>
-                <p class="fs-6">{{ ong.numero if ong.numero else 'S/N' }}</p>
+                <p class="fs-6">{{ ong.numero | limpar_numero }}</p>
             </div>
             <div class="col-md-3">
                 <p class="text-muted mb-1 fw-bold">Complemento</p>
