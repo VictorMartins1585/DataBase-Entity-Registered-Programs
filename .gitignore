@@ -26,3 +26,7 @@ cache_ceps.json
 
 # Configuração local do Claude Code
 .claude/
+
+# Mapas oficiais baixados e cache de logradouros (gerados)
+geo/*.geojson
+geo/cache_logradouros.json

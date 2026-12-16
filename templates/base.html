@@ -280,6 +280,9 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{{ url_for('listar_conselhos') }}">Conselhos Tutelares</a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link {% if request.path.startswith('/territorio') %}active{% endif %}" href="{{ url_for('revisao_territorio') }}">Revisão de território</a>
+                    </li>
                 </ul>
                 <div class="d-flex ms-auto align-items-center gap-3">
                     <button id="btn-modo-escuro" class="btn btn-outline-light btn-sm" title="Alternar Modo Escuro">
@@ -345,6 +348,36 @@
                     aplicarTemaEscuro(ativo);
                     localStorage.setItem('tema', ativo ? 'escuro' : 'claro');
                 });
+    </script>
+    <script>
+    // Aviso (não bloqueia) quando o conselho tutelar não combina com o distrito pela divisão oficial.
+    // Vale para o formulário de entidade (distrito / conselho_tutelar) e de programa (distrito_se / conselho_se).
+    (function () {
+        [['distrito', 'conselho_tutelar'], ['distrito_se', 'conselho_se']].forEach(function (par) {
+            var dist = document.getElementById(par[0]), cons = document.getElementById(par[1]);
+            if (!dist || !cons) return;
+            var aviso = document.createElement('div');
+            aviso.className = 'form-text text-warning-emphasis fw-semibold';
+            aviso.style.display = 'none';
+            cons.insertAdjacentElement('afterend', aviso);
+            var conferir = function () {
+                var d = dist.value.trim(), c = cons.value.trim();
+                if (!d || !c) { aviso.style.display = 'none'; return; }
+                fetch('/api/territorio/validar?distrito=' + encodeURIComponent(d) + '&conselho=' + encodeURIComponent(c))
+                    .then(function (r) { return r.json(); })
+                    .then(function (j) {
+                        aviso.textContent = j.aviso ? '⚠ ' + j.aviso : '';
+                        aviso.style.display = j.aviso ? '' : 'none';
+                    })
+                    .catch(function () { aviso.style.display = 'none'; });
+            };
+            ['change', 'blur'].forEach(function (ev) {
+                dist.addEventListener(ev, conferir);
+                cons.addEventListener(ev, conferir);
+            });
+            conferir();
+        });
+    })();
     </script>
 </body>
 </html>

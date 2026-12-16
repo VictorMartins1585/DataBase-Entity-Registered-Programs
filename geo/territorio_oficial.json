@@ -1,0 +1,872 @@
+{
+ "gerado_em": "2026-12-16 10:41",
+ "fonte": "http://wfs.geosampa.prefeitura.sp.gov.br/geoserver/ows",
+ "distritos": [
+  {
+   "codigo": "1",
+   "distrito": "ÁGUA RASA",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "2",
+   "distrito": "ALTO DE PINHEIROS",
+   "subprefeitura": "PINHEIROS",
+   "zona": "Oeste",
+   "conselhos": [
+    "PINHEIROS"
+   ]
+  },
+  {
+   "codigo": "3",
+   "distrito": "ANHANGUERA",
+   "subprefeitura": "PERUS",
+   "zona": "Norte",
+   "conselhos": [
+    "ANHANGUERA"
+   ]
+  },
+  {
+   "codigo": "4",
+   "distrito": "ARICANDUVA",
+   "subprefeitura": "ARICANDUVA",
+   "zona": "Leste",
+   "conselhos": [
+    "ARICANDUVA"
+   ]
+  },
+  {
+   "codigo": "5",
+   "distrito": "ARTUR ALVIM",
+   "subprefeitura": "PENHA",
+   "zona": "Leste",
+   "conselhos": [
+    "PENHA"
+   ]
+  },
+  {
+   "codigo": "6",
+   "distrito": "BARRA FUNDA",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "7",
+   "distrito": "BELA VISTA",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "BELA VISTA"
+   ]
+  },
+  {
+   "codigo": "8",
+   "distrito": "BELÉM",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "9",
+   "distrito": "BOM RETIRO",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "SÉ"
+   ]
+  },
+  {
+   "codigo": "10",
+   "distrito": "BRÁS",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "11",
+   "distrito": "BRASILÂNDIA",
+   "subprefeitura": "FREGUESIA DO Ó",
+   "zona": "Norte",
+   "conselhos": [
+    "BRASILÂNDIA"
+   ]
+  },
+  {
+   "codigo": "12",
+   "distrito": "BUTANTÃ",
+   "subprefeitura": "BUTANTÃ",
+   "zona": "Oeste",
+   "conselhos": [
+    "BUTANTÃ"
+   ]
+  },
+  {
+   "codigo": "13",
+   "distrito": "CACHOEIRINHA",
+   "subprefeitura": "CASA VERDE",
+   "zona": "Norte",
+   "conselhos": [
+    "CASA VERDE"
+   ]
+  },
+  {
+   "codigo": "14",
+   "distrito": "CAMBUCI",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "BELA VISTA"
+   ]
+  },
+  {
+   "codigo": "15",
+   "distrito": "CAMPO BELO",
+   "subprefeitura": "SANTO AMARO",
+   "zona": "Sul",
+   "conselhos": [
+    "SANTO AMARO"
+   ]
+  },
+  {
+   "codigo": "16",
+   "distrito": "CAMPO GRANDE",
+   "subprefeitura": "SANTO AMARO",
+   "zona": "Sul",
+   "conselhos": [
+    "SANTO AMARO"
+   ]
+  },
+  {
+   "codigo": "17",
+   "distrito": "CAMPO LIMPO",
+   "subprefeitura": "CAMPO LIMPO",
+   "zona": "Sul",
+   "conselhos": [
+    "CAMPO LIMPO"
+   ]
+  },
+  {
+   "codigo": "18",
+   "distrito": "CANGAÍBA",
+   "subprefeitura": "PENHA",
+   "zona": "Leste",
+   "conselhos": [
+    "CANGAÍBA"
+   ]
+  },
+  {
+   "codigo": "19",
+   "distrito": "CAPÃO REDONDO",
+   "subprefeitura": "CAMPO LIMPO",
+   "zona": "Sul",
+   "conselhos": [
+    "CAPÃO REDONDO"
+   ]
+  },
+  {
+   "codigo": "20",
+   "distrito": "CARRÃO",
+   "subprefeitura": "ARICANDUVA",
+   "zona": "Leste",
+   "conselhos": [
+    "ARICANDUVA"
+   ]
+  },
+  {
+   "codigo": "21",
+   "distrito": "CASA VERDE",
+   "subprefeitura": "CASA VERDE",
+   "zona": "Norte",
+   "conselhos": [
+    "CASA VERDE"
+   ]
+  },
+  {
+   "codigo": "22",
+   "distrito": "CIDADE ADEMAR",
+   "subprefeitura": "CIDADE ADEMAR",
+   "zona": "Sul",
+   "conselhos": [
+    "CIDADE ADEMAR"
+   ]
+  },
+  {
+   "codigo": "23",
+   "distrito": "CIDADE DUTRA",
+   "subprefeitura": "CAPELA DO SOCORRO",
+   "zona": "Sul",
+   "conselhos": [
+    "CAPELA DO SOCORRO"
+   ]
+  },
+  {
+   "codigo": "24",
+   "distrito": "CIDADE LÍDER",
+   "subprefeitura": "ITAQUERA",
+   "zona": "Leste",
+   "conselhos": [
+    "CIDADE LÍDER"
+   ]
+  },
+  {
+   "codigo": "25",
+   "distrito": "CIDADE TIRADENTES",
+   "subprefeitura": "CIDADE TIRADENTES",
+   "zona": "Leste",
+   "conselhos": [
+    "CIDADE TIRADENTES I",
+    "CIDADE TIRADENTES II"
+   ]
+  },
+  {
+   "codigo": "26",
+   "distrito": "CONSOLAÇÃO",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "BELA VISTA"
+   ]
+  },
+  {
+   "codigo": "27",
+   "distrito": "CURSINO",
+   "subprefeitura": "IPIRANGA",
+   "zona": "Sul",
+   "conselhos": [
+    "IPIRANGA"
+   ]
+  },
+  {
+   "codigo": "28",
+   "distrito": "ERMELINO MATARAZZO",
+   "subprefeitura": "ERMELINO MATARAZZO",
+   "zona": "Leste",
+   "conselhos": [
+    "ERMELINO MATARAZZO"
+   ]
+  },
+  {
+   "codigo": "29",
+   "distrito": "FREGUESIA DO Ó",
+   "subprefeitura": "FREGUESIA DO Ó",
+   "zona": "Norte",
+   "conselhos": [
+    "FREGUESIA DO Ó"
+   ]
+  },
+  {
+   "codigo": "30",
+   "distrito": "GRAJAÚ",
+   "subprefeitura": "CAPELA DO SOCORRO",
+   "zona": "Sul",
+   "conselhos": [
+    "GRAJAÚ II",
+    "GRAJAÚ I"
+   ]
+  },
+  {
+   "codigo": "31",
+   "distrito": "GUAIANASES",
+   "subprefeitura": "GUAIANASES",
+   "zona": "Leste",
+   "conselhos": [
+    "GUAIANASES"
+   ]
+  },
+  {
+   "codigo": "33",
+   "distrito": "IGUATEMI",
+   "subprefeitura": "SÃO MATEUS",
+   "zona": "Leste",
+   "conselhos": [
+    "SÃO MATEUS"
+   ]
+  },
+  {
+   "codigo": "34",
+   "distrito": "IPIRANGA",
+   "subprefeitura": "IPIRANGA",
+   "zona": "Sul",
+   "conselhos": [
+    "IPIRANGA"
+   ]
+  },
+  {
+   "codigo": "35",
+   "distrito": "ITAIM BIBI",
+   "subprefeitura": "PINHEIROS",
+   "zona": "Oeste",
+   "conselhos": [
+    "PINHEIROS"
+   ]
+  },
+  {
+   "codigo": "36",
+   "distrito": "ITAIM PAULISTA",
+   "subprefeitura": "ITAIM PAULISTA",
+   "zona": "Leste",
+   "conselhos": [
+    "ITAIM PAULISTA"
+   ]
+  },
+  {
+   "codigo": "37",
+   "distrito": "ITAQUERA",
+   "subprefeitura": "ITAQUERA",
+   "zona": "Leste",
+   "conselhos": [
+    "ITAQUERA"
+   ]
+  },
+  {
+   "codigo": "38",
+   "distrito": "JABAQUARA",
+   "subprefeitura": "JABAQUARA",
+   "zona": "Sul",
+   "conselhos": [
+    "JABAQUARA"
+   ]
+  },
+  {
+   "codigo": "39",
+   "distrito": "JAÇANÃ",
+   "subprefeitura": "JAÇANÃ",
+   "zona": "Norte",
+   "conselhos": [
+    "JAÇANÃ"
+   ]
+  },
+  {
+   "codigo": "40",
+   "distrito": "JAGUARA",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "41",
+   "distrito": "JAGUARÉ",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "42",
+   "distrito": "JARAGUÁ",
+   "subprefeitura": "PIRITUBA",
+   "zona": "Norte",
+   "conselhos": [
+    "JARAGUÁ"
+   ]
+  },
+  {
+   "codigo": "43",
+   "distrito": "JARDIM ÂNGELA",
+   "subprefeitura": "M'BOI MIRIM",
+   "zona": "Sul",
+   "conselhos": [
+    "M'BOI MIRIM"
+   ]
+  },
+  {
+   "codigo": "44",
+   "distrito": "JARDIM HELENA",
+   "subprefeitura": "SÃO MIGUEL",
+   "zona": "Leste",
+   "conselhos": [
+    "JARDIM HELENA"
+   ]
+  },
+  {
+   "codigo": "45",
+   "distrito": "JARDIM PAULISTA",
+   "subprefeitura": "PINHEIROS",
+   "zona": "Oeste",
+   "conselhos": [
+    "PINHEIROS"
+   ]
+  },
+  {
+   "codigo": "46",
+   "distrito": "JARDIM SÃO LUÍS",
+   "subprefeitura": "M'BOI MIRIM",
+   "zona": "Sul",
+   "conselhos": [
+    "JARDIM SÃO LUIZ"
+   ]
+  },
+  {
+   "codigo": "47",
+   "distrito": "JOSÉ BONIFÁCIO",
+   "subprefeitura": "ITAQUERA",
+   "zona": "Leste",
+   "conselhos": [
+    "JOSÉ BONIFÁCIO"
+   ]
+  },
+  {
+   "codigo": "96",
+   "distrito": "LAJEADO",
+   "subprefeitura": "GUAIANASES",
+   "zona": "Leste",
+   "conselhos": [
+    "LAJEADO"
+   ]
+  },
+  {
+   "codigo": "48",
+   "distrito": "LAPA",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "49",
+   "distrito": "LIBERDADE",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "BELA VISTA"
+   ]
+  },
+  {
+   "codigo": "50",
+   "distrito": "LIMÃO",
+   "subprefeitura": "CASA VERDE",
+   "zona": "Norte",
+   "conselhos": [
+    "CASA VERDE"
+   ]
+  },
+  {
+   "codigo": "51",
+   "distrito": "MANDAQUI",
+   "subprefeitura": "SANTANA",
+   "zona": "Norte",
+   "conselhos": [
+    "SANTANA"
+   ]
+  },
+  {
+   "codigo": "52",
+   "distrito": "MARSILAC",
+   "subprefeitura": "PARELHEIROS",
+   "zona": "Sul",
+   "conselhos": [
+    "PARELHEIROS"
+   ]
+  },
+  {
+   "codigo": "32",
+   "distrito": "MOEMA",
+   "subprefeitura": "VILA MARIANA",
+   "zona": "Sul",
+   "conselhos": [
+    "VILA MARIANA"
+   ]
+  },
+  {
+   "codigo": "53",
+   "distrito": "MOOCA",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "54",
+   "distrito": "MORUMBI",
+   "subprefeitura": "BUTANTÃ",
+   "zona": "Oeste",
+   "conselhos": [
+    "BUTANTÃ"
+   ]
+  },
+  {
+   "codigo": "55",
+   "distrito": "PARELHEIROS",
+   "subprefeitura": "PARELHEIROS",
+   "zona": "Sul",
+   "conselhos": [
+    "PARELHEIROS"
+   ]
+  },
+  {
+   "codigo": "56",
+   "distrito": "PARI",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "57",
+   "distrito": "PARQUE DO CARMO",
+   "subprefeitura": "ITAQUERA",
+   "zona": "Leste",
+   "conselhos": [
+    "CIDADE LÍDER"
+   ]
+  },
+  {
+   "codigo": "58",
+   "distrito": "PEDREIRA",
+   "subprefeitura": "CIDADE ADEMAR",
+   "zona": "Sul",
+   "conselhos": [
+    "PEDREIRA"
+   ]
+  },
+  {
+   "codigo": "59",
+   "distrito": "PENHA",
+   "subprefeitura": "PENHA",
+   "zona": "Leste",
+   "conselhos": [
+    "PENHA"
+   ]
+  },
+  {
+   "codigo": "60",
+   "distrito": "PERDIZES",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "61",
+   "distrito": "PERUS",
+   "subprefeitura": "PERUS",
+   "zona": "Norte",
+   "conselhos": [
+    "PERUS"
+   ]
+  },
+  {
+   "codigo": "62",
+   "distrito": "PINHEIROS",
+   "subprefeitura": "PINHEIROS",
+   "zona": "Oeste",
+   "conselhos": [
+    "PINHEIROS"
+   ]
+  },
+  {
+   "codigo": "63",
+   "distrito": "PIRITUBA",
+   "subprefeitura": "PIRITUBA",
+   "zona": "Norte",
+   "conselhos": [
+    "PIRITUBA"
+   ]
+  },
+  {
+   "codigo": "64",
+   "distrito": "PONTE RASA",
+   "subprefeitura": "ERMELINO MATARAZZO",
+   "zona": "Leste",
+   "conselhos": [
+    "ERMELINO MATARAZZO"
+   ]
+  },
+  {
+   "codigo": "65",
+   "distrito": "RAPOSO TAVARES",
+   "subprefeitura": "BUTANTÃ",
+   "zona": "Oeste",
+   "conselhos": [
+    "RIO PEQUENO"
+   ]
+  },
+  {
+   "codigo": "66",
+   "distrito": "REPÚBLICA",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "SÉ"
+   ]
+  },
+  {
+   "codigo": "67",
+   "distrito": "RIO PEQUENO",
+   "subprefeitura": "BUTANTÃ",
+   "zona": "Oeste",
+   "conselhos": [
+    "RIO PEQUENO"
+   ]
+  },
+  {
+   "codigo": "68",
+   "distrito": "SACOMÃ",
+   "subprefeitura": "IPIRANGA",
+   "zona": "Sul",
+   "conselhos": [
+    "SACOMÃ"
+   ]
+  },
+  {
+   "codigo": "69",
+   "distrito": "SANTA CECÍLIA",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "SÉ"
+   ]
+  },
+  {
+   "codigo": "70",
+   "distrito": "SANTANA",
+   "subprefeitura": "SANTANA",
+   "zona": "Norte",
+   "conselhos": [
+    "SANTANA"
+   ]
+  },
+  {
+   "codigo": "71",
+   "distrito": "SANTO AMARO",
+   "subprefeitura": "SANTO AMARO",
+   "zona": "Sul",
+   "conselhos": [
+    "SANTO AMARO"
+   ]
+  },
+  {
+   "codigo": "95",
+   "distrito": "SÃO DOMINGOS",
+   "subprefeitura": "PIRITUBA",
+   "zona": "Norte",
+   "conselhos": [
+    "PIRITUBA"
+   ]
+  },
+  {
+   "codigo": "72",
+   "distrito": "SÃO LUCAS",
+   "subprefeitura": "VILA PRUDENTE",
+   "zona": "Leste",
+   "conselhos": [
+    "VILA PRUDENTE"
+   ]
+  },
+  {
+   "codigo": "73",
+   "distrito": "SÃO MATEUS",
+   "subprefeitura": "SÃO MATEUS",
+   "zona": "Leste",
+   "conselhos": [
+    "SÃO MATEUS"
+   ]
+  },
+  {
+   "codigo": "74",
+   "distrito": "SÃO MIGUEL",
+   "subprefeitura": "SÃO MIGUEL",
+   "zona": "Leste",
+   "conselhos": [
+    "SÃO MIGUEL PAULISTA"
+   ]
+  },
+  {
+   "codigo": "75",
+   "distrito": "SÃO RAFAEL",
+   "subprefeitura": "SÃO MATEUS",
+   "zona": "Leste",
+   "conselhos": [
+    "SÃO RAFAEL"
+   ]
+  },
+  {
+   "codigo": "76",
+   "distrito": "SAPOPEMBA",
+   "subprefeitura": "SAPOPEMBA",
+   "zona": "Leste",
+   "conselhos": [
+    "SAPOPEMBA"
+   ]
+  },
+  {
+   "codigo": "77",
+   "distrito": "SAÚDE",
+   "subprefeitura": "VILA MARIANA",
+   "zona": "Sul",
+   "conselhos": [
+    "VILA MARIANA"
+   ]
+  },
+  {
+   "codigo": "78",
+   "distrito": "SÉ",
+   "subprefeitura": "SÉ",
+   "zona": "Centro",
+   "conselhos": [
+    "SÉ"
+   ]
+  },
+  {
+   "codigo": "79",
+   "distrito": "SOCORRO",
+   "subprefeitura": "CAPELA DO SOCORRO",
+   "zona": "Sul",
+   "conselhos": [
+    "CAPELA DO SOCORRO"
+   ]
+  },
+  {
+   "codigo": "80",
+   "distrito": "TATUAPÉ",
+   "subprefeitura": "MOOCA",
+   "zona": "Leste",
+   "conselhos": [
+    "MOOCA"
+   ]
+  },
+  {
+   "codigo": "81",
+   "distrito": "TREMEMBÉ",
+   "subprefeitura": "JAÇANÃ",
+   "zona": "Norte",
+   "conselhos": [
+    "TREMEMBÉ"
+   ]
+  },
+  {
+   "codigo": "82",
+   "distrito": "TUCURUVI",
+   "subprefeitura": "SANTANA",
+   "zona": "Norte",
+   "conselhos": [
+    "SANTANA"
+   ]
+  },
+  {
+   "codigo": "83",
+   "distrito": "VILA ANDRADE",
+   "subprefeitura": "CAMPO LIMPO",
+   "zona": "Sul",
+   "conselhos": [
+    "CAMPO LIMPO"
+   ]
+  },
+  {
+   "codigo": "84",
+   "distrito": "VILA CURUÇÁ",
+   "subprefeitura": "ITAIM PAULISTA",
+   "zona": "Leste",
+   "conselhos": [
+    "VILA CURUÇÁ"
+   ]
+  },
+  {
+   "codigo": "85",
+   "distrito": "VILA FORMOSA",
+   "subprefeitura": "ARICANDUVA",
+   "zona": "Leste",
+   "conselhos": [
+    "ARICANDUVA"
+   ]
+  },
+  {
+   "codigo": "86",
+   "distrito": "VILA GUILHERME",
+   "subprefeitura": "VILA MARIA/VILA GUILHERME",
+   "zona": "Norte",
+   "conselhos": [
+    "VILA MARIA"
+   ]
+  },
+  {
+   "codigo": "87",
+   "distrito": "VILA JACUÍ",
+   "subprefeitura": "SÃO MIGUEL",
+   "zona": "Leste",
+   "conselhos": [
+    "SÃO MIGUEL PAULISTA"
+   ]
+  },
+  {
+   "codigo": "88",
+   "distrito": "VILA LEOPOLDINA",
+   "subprefeitura": "LAPA",
+   "zona": "Oeste",
+   "conselhos": [
+    "LAPA"
+   ]
+  },
+  {
+   "codigo": "89",
+   "distrito": "VILA MARIA",
+   "subprefeitura": "VILA MARIA/VILA GUILHERME",
+   "zona": "Norte",
+   "conselhos": [
+    "VILA MARIA"
+   ]
+  },
+  {
+   "codigo": "90",
+   "distrito": "VILA MARIANA",
+   "subprefeitura": "VILA MARIANA",
+   "zona": "Sul",
+   "conselhos": [
+    "VILA MARIANA"
+   ]
+  },
+  {
+   "codigo": "91",
+   "distrito": "VILA MATILDE",
+   "subprefeitura": "PENHA",
+   "zona": "Leste",
+   "conselhos": [
+    "PENHA"
+   ]
+  },
+  {
+   "codigo": "92",
+   "distrito": "VILA MEDEIROS",
+   "subprefeitura": "VILA MARIA/VILA GUILHERME",
+   "zona": "Norte",
+   "conselhos": [
+    "VILA MARIA"
+   ]
+  },
+  {
+   "codigo": "93",
+   "distrito": "VILA PRUDENTE",
+   "subprefeitura": "VILA PRUDENTE",
+   "zona": "Leste",
+   "conselhos": [
+    "VILA PRUDENTE"
+   ]
+  },
+  {
+   "codigo": "94",
+   "distrito": "VILA SÔNIA",
+   "subprefeitura": "BUTANTÃ",
+   "zona": "Oeste",
+   "conselhos": [
+    "BUTANTÃ"
+   ]
+  }
+ ]
+}

@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+import json
 import os
 from dotenv import load_dotenv
 import openpyxl
@@ -26,6 +27,10 @@ from functools import lru_cache
 # Regra única de território (mesma usada no formulário, nos certificados e na auditoria)
 from territorio import (IndiceTerritorios, ReferenciaCeps, montar_territorio, limpar_cep,
                         normalizar_bairro, ZONAS, zona_de)
+# Divisão oficial da Prefeitura (GeoSampa): distrito -> subprefeitura, zona e conselho tutelar.
+# A tabela fica em geo/territorio_oficial.json (gerada pelo revisar_territorio.py). Sem ela,
+# o sistema continua funcionando só com a tabela territorios_sp, como antes.
+from territorio_oficial import TabelaOficial, mesmo_nome
 
 app = Flask(__name__)
 
@@ -80,6 +85,28 @@ class TerritorioSP(db.Model):
     distrito = db.Column(db.String(150))
     subprefeitura = db.Column(db.String(150))
     conselho = db.Column(db.String(150))
+
+class RevisaoTerritorio(db.Model):
+    """Cadastros cujo território salvo difere do oficial (ou que o script não conseguiu decidir).
+    Preenchida pelo revisar_territorio.py --gravar; decidida na tela /territorio/revisao."""
+    __tablename__ = 'revisao_territorio'
+    id = db.Column(db.Integer, primary_key=True)
+    tabela = db.Column(db.Text, nullable=False)
+    chave = db.Column(db.Text, nullable=False)
+    nome = db.Column(db.Text)
+    endereco = db.Column(db.Text)
+    motivo = db.Column(db.Text)
+    detalhe = db.Column(db.Text)
+    distrito_salvo = db.Column(db.Text)
+    subprefeitura_salvo = db.Column(db.Text)
+    conselho_salvo = db.Column(db.Text)
+    distrito_oficial = db.Column(db.Text)
+    subprefeitura_oficial = db.Column(db.Text)
+    conselho_oficial = db.Column(db.Text)
+    candidatos = db.Column(db.Text)
+    decisao = db.Column(db.Text)
+    decidido_em = db.Column(db.Text)
+    criado_em = db.Column(db.Text)
 
 class Entidade(db.Model):
     __tablename__ = 'entidades'
@@ -1628,10 +1655,23 @@ def consultar_cep(cep):
         return '', ''
 
 
+_tabela_oficial = {'mtime': None, 'tabela': None}
+
+
+def tabela_oficial():
+    """geo/territorio_oficial.json, relido só quando o arquivo muda."""
+    caminho = os.path.join(basedir, 'geo', 'territorio_oficial.json')
+    mtime = os.path.getmtime(caminho) if os.path.exists(caminho) else None
+    if _tabela_oficial['tabela'] is None or _tabela_oficial['mtime'] != mtime:
+        _tabela_oficial['tabela'] = TabelaOficial(os.path.join(basedir, 'geo'))
+        _tabela_oficial['mtime'] = mtime
+    return _tabela_oficial['tabela']
+
+
 def carregar_indice_territorios():
     linhas = db.session.query(TerritorioSP.bairro, TerritorioSP.distrito,
                               TerritorioSP.subprefeitura, TerritorioSP.conselho).all()
-    return IndiceTerritorios(linhas)
+    return IndiceTerritorios(linhas, oficial=tabela_oficial())
 
 
 def carregar_referencia_ceps():
@@ -1671,13 +1711,20 @@ def territorio_do_form(form):
 
 
 def listas_territorio():
-    """Valores da tabela territorios_sp para as listas de sugestão dos formulários."""
+    """Listas de sugestão dos formulários: bairros da territorios_sp; distritos,
+    subprefeituras e conselhos da divisão oficial (quando a tabela oficial existe)."""
     linhas = db.session.query(TerritorioSP.bairro, TerritorioSP.distrito,
                               TerritorioSP.subprefeitura, TerritorioSP.conselho).all()
     def unicos(i):
         return sorted({(l[i] or '').strip() for l in linhas if (l[i] or '').strip()})
-    return {'lista_bairros': unicos(0), 'lista_distritos': unicos(1),
-            'lista_subprefeituras': unicos(2), 'lista_conselhos': unicos(3)}
+    listas = {'lista_bairros': unicos(0), 'lista_distritos': unicos(1),
+              'lista_subprefeituras': unicos(2), 'lista_conselhos': unicos(3)}
+    oficial = tabela_oficial()
+    if oficial.ok:
+        o = oficial.listas()
+        listas.update({'lista_distritos': o['distritos'], 'lista_subprefeituras': o['subprefeituras'],
+                       'lista_conselhos': o['conselhos']})
+    return listas
 
 
 def territorio_do_programa(servico, ong, terr_ong, indice, referencia=None):
@@ -2031,6 +2078,15 @@ def api_territorio_por_bairro():
     indice = carregar_indice_territorios()
     distrito = request.args.get('distrito', '').strip()
     if distrito:
+        of = tabela_oficial().do_distrito(distrito)
+        if of:
+            dividido = len(of['conselhos']) > 1
+            return jsonify({'distrito': of['distrito'], 'subprefeitura': of['subprefeitura'],
+                            'conselho': '' if dividido else of['conselhos'][0],
+                            'status': 'oficial', 'candidatos': [],
+                            'conselhos_possiveis': of['conselhos'],
+                            'aviso': (f'O distrito {of["distrito"]} é dividido entre os conselhos '
+                                      f'{" e ".join(of["conselhos"])}. Escolha pelo endereço.') if dividido else ''})
         sub, cons = indice.completar_por_distrito(distrito)
         conhecido = normalizar_bairro(distrito) in indice.por_distrito
         if not conhecido:
@@ -2046,6 +2102,113 @@ def api_territorio_por_bairro():
     cep = request.args.get('cep', '').strip()
     return jsonify(_resposta_territorio('', bairro, indice, cep=cep or None,
                                         referencia=carregar_referencia_ceps() if cep else None))
+
+@app.route('/api/territorio/validar')
+def api_validar_territorio():
+    """Confere se o conselho combina com o distrito pela divisão oficial (aviso no formulário).
+    /api/territorio/validar?distrito=Lajeado&conselho=Guaianases"""
+    distrito = request.args.get('distrito', '').strip()
+    conselho = request.args.get('conselho', '').strip()
+    of = tabela_oficial().do_distrito(distrito) if distrito else None
+    if not of or not conselho:
+        return jsonify({'combina': None, 'aviso': '', 'conselhos': of['conselhos'] if of else []})
+    if normalizar_bairro(conselho).upper() in ('SIGILOSO', 'DIVERSOS'):
+        return jsonify({'combina': None, 'aviso': '', 'conselhos': of['conselhos']})
+    combina = any(mesmo_nome(conselho, c) for c in of['conselhos'])
+    aviso = '' if combina else (
+        f'Pela divisão oficial da Prefeitura, o distrito {of["distrito"]} é atendido pelo conselho '
+        f'{" ou ".join(of["conselhos"])}, não por {conselho}. Confira antes de salvar.')
+    return jsonify({'combina': combina, 'aviso': aviso, 'conselhos': of['conselhos']})
+
+
+# ---------------------------------------------------------------- revisão de território
+
+ROTULO_MOTIVO = {'conflito': 'Conselho/distrito salvo diferente do oficial',
+                 'divisa': 'Endereço na divisa entre territórios',
+                 'homonimo': 'Rua com nome repetido na cidade',
+                 'diverge': 'Endereço e CEP/bairro não batem',
+                 'nao_encontrado': 'Rua não encontrada nos mapas oficiais'}
+
+
+def _cadastro_da_revisao(rev):
+    if rev.tabela == 'entidades':
+        obj = Entidade.query.filter_by(registro=rev.chave).first()
+        return obj, ('distrito', 'subprefeitura', 'conselho_tutelar')
+    obj = Servico.query.get(int(rev.chave)) if str(rev.chave).isdigit() else None
+    return obj, ('distrito_se', 'subprefeitura_se', 'conselho_se')
+
+
+@app.route('/territorio/revisao')
+def revisao_territorio():
+    motivo = request.args.get('motivo', '').strip()
+    ver = request.args.get('ver', 'pendentes')
+    try:
+        q = RevisaoTerritorio.query
+        q = q.filter(RevisaoTerritorio.decisao.is_(None)) if ver == 'pendentes' else \
+            q.filter(RevisaoTerritorio.decisao.isnot(None))
+        if motivo:
+            q = q.filter_by(motivo=motivo)
+        itens = q.order_by(RevisaoTerritorio.conselho_salvo, RevisaoTerritorio.distrito_oficial,
+                           RevisaoTerritorio.nome).all()
+        contagem = dict(db.session.query(RevisaoTerritorio.motivo, db.func.count())
+                        .filter(RevisaoTerritorio.decisao.is_(None))
+                        .group_by(RevisaoTerritorio.motivo).all())
+    except Exception:
+        itens, contagem = [], {}
+    for it in itens:
+        try:
+            it.opcoes = json.loads(it.candidatos) if it.candidatos else []
+        except ValueError:
+            it.opcoes = []
+    return render_template('revisao_territorio.html', itens=itens, contagem=contagem,
+                           motivo=motivo, ver=ver, rotulos=ROTULO_MOTIVO,
+                           gerado_em=tabela_oficial().gerado_em)
+
+
+@app.route('/territorio/revisao/<int:id_rev>', methods=['POST'])
+def decidir_revisao_territorio(id_rev):
+    """acao=oficial: grava distrito/subprefeitura/conselho oficiais no cadastro.
+    acao=opcao&opcao=N: grava a opção N (divisa/homônimo). acao=mantido: não muda o cadastro."""
+    rev = RevisaoTerritorio.query.get(id_rev)
+    volta = redirect(url_for('revisao_territorio', motivo=request.form.get('motivo', ''),
+                             ver=request.form.get('ver', 'pendentes')))
+    if not rev:
+        return volta
+    acao = request.form.get('acao', '')
+    novo = None
+    if acao == 'oficial' and rev.distrito_oficial:
+        novo = (rev.distrito_oficial, rev.subprefeitura_oficial, rev.conselho_oficial)
+    elif acao == 'opcao':
+        try:
+            op = json.loads(rev.candidatos or '[]')[int(request.form.get('opcao', ''))]
+            novo = (op['distrito'], op['subprefeitura'], op['conselho'])
+        except (ValueError, IndexError, KeyError, TypeError):
+            return volta
+    elif acao == 'desfazer':
+        # volta a pendente; se o oficial tinha sido gravado, restaura o que estava salvo antes
+        if rev.decisao == 'oficial':
+            obj, cols = _cadastro_da_revisao(rev)
+            if obj:
+                for col, val in zip(cols, (rev.distrito_salvo, rev.subprefeitura_salvo, rev.conselho_salvo)):
+                    setattr(obj, col, val or None)
+        rev.decisao = None
+        rev.decidido_em = None
+        db.session.commit()
+        return volta
+    elif acao != 'mantido':
+        return volta
+    if novo:
+        obj, cols = _cadastro_da_revisao(rev)
+        if not obj:
+            return volta
+        for col, val in zip(cols, novo):
+            if val:
+                setattr(obj, col, val)
+    rev.decisao = 'mantido' if acao == 'mantido' else 'oficial'
+    rev.decidido_em = datetime.now().strftime('%Y-%m-%d %H:%M')
+    db.session.commit()
+    return volta
+
 
 @app.route('/diagnostico-logo')
 def diagnostico_logo():

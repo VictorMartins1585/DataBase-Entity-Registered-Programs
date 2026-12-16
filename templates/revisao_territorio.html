@@ -1,0 +1,107 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4 px-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2><i class="fa-solid fa-map-location-dot"></i> Revisão de território</h2>
+        <div>
+            <a class="btn btn-sm {% if ver == 'pendentes' %}btn-dark{% else %}btn-outline-dark{% endif %}"
+               href="{{ url_for('revisao_territorio', motivo=motivo, ver='pendentes') }}">Pendentes</a>
+            <a class="btn btn-sm {% if ver == 'decididos' %}btn-dark{% else %}btn-outline-dark{% endif %}"
+               href="{{ url_for('revisao_territorio', motivo=motivo, ver='decididos') }}">Já decididos</a>
+        </div>
+    </div>
+    <p class="text-muted small mb-3">
+        Cadastros em que o território salvo não bate com a divisão oficial da Prefeitura (mapas do GeoSampa
+        {%- if gerado_em %}, baixados em {{ gerado_em }}{% endif %}), ou que não puderam ser decididos pelo endereço.
+        "Usar oficial" grava distrito, subprefeitura e conselho oficiais no cadastro; "Manter" deixa como está.
+        Nada muda sem um clique aqui. Para atualizar a lista, rode <code>python revisar_territorio.py sistema.db --gravar</code>.
+    </p>
+
+    <div class="mb-3">
+        <a class="btn btn-sm {% if not motivo %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           href="{{ url_for('revisao_territorio', ver=ver) }}">Todos</a>
+        {% for chave_m, rotulo in rotulos.items() %}
+        <a class="btn btn-sm {% if motivo == chave_m %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           href="{{ url_for('revisao_territorio', motivo=chave_m, ver=ver) }}">
+            {{ rotulo }} <span class="badge bg-light text-dark">{{ contagem.get(chave_m, 0) }}</span></a>
+        {% endfor %}
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-sm table-striped table-hover mb-0 align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Cadastro</th>
+                            <th>Endereço usado</th>
+                            <th>Salvo hoje</th>
+                            <th>Oficial (Prefeitura)</th>
+                            <th style="min-width: 220px">Decisão</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for it in itens %}
+                        <tr>
+                            <td>
+                                {% if it.tabela == 'entidades' %}
+                                <a href="/entidade/{{ it.chave }}">{{ it.chave }}</a>
+                                {% else %}
+                                <a href="/servicos/{{ it.chave }}">Programa</a>
+                                {% endif %}
+                                <div class="small">{{ it.nome or '' }}</div>
+                            </td>
+                            <td class="small">{{ it.endereco or '' }}
+                                {% if it.detalhe %}<div class="text-muted">{{ it.detalhe }}</div>{% endif %}
+                            </td>
+                            <td class="small">
+                                {{ it.distrito_salvo or '—' }}<br>{{ it.subprefeitura_salvo or '—' }}<br>
+                                <strong>{{ it.conselho_salvo or '—' }}</strong>
+                            </td>
+                            <td class="small">
+                                {% if it.distrito_oficial %}
+                                {{ it.distrito_oficial }}<br>{{ it.subprefeitura_oficial }}<br>
+                                <strong>{{ it.conselho_oficial or '—' }}</strong>
+                                {% else %}<span class="text-muted">sem decisão automática</span>{% endif %}
+                            </td>
+                            <td>
+                                {% if it.decisao %}
+                                <span class="badge {% if it.decisao == 'oficial' %}bg-success{% else %}bg-secondary{% endif %}">
+                                    {{ 'Oficial gravado' if it.decisao == 'oficial' else 'Mantido' }}</span>
+                                <span class="small text-muted">{{ it.decidido_em }}</span>
+                                <form method="post" action="{{ url_for('decidir_revisao_territorio', id_rev=it.id) }}" class="d-inline">
+                                    <input type="hidden" name="motivo" value="{{ motivo }}"><input type="hidden" name="ver" value="{{ ver }}">
+                                    <button class="btn btn-link btn-sm p-0 ms-1" name="acao" value="desfazer"
+                                            title="Volta para pendente e restaura o que estava salvo">desfazer</button>
+                                </form>
+                                {% else %}
+                                <form method="post" action="{{ url_for('decidir_revisao_territorio', id_rev=it.id) }}">
+                                    <input type="hidden" name="motivo" value="{{ motivo }}"><input type="hidden" name="ver" value="{{ ver }}">
+                                    {% if it.distrito_oficial %}
+                                    <button class="btn btn-success btn-sm mb-1" name="acao" value="oficial">Usar oficial</button>
+                                    {% endif %}
+                                    {% for op in it.opcoes if not it.distrito_oficial %}
+                                    <button class="btn btn-outline-success btn-sm mb-1" name="acao" value="opcao"
+                                            onclick="this.form.opcao.value='{{ loop.index0 }}'">{{ op.distrito }} / {{ op.conselho }}</button>
+                                    {% endfor %}
+                                    <input type="hidden" name="opcao" value="">
+                                    <button class="btn btn-outline-secondary btn-sm mb-1" name="acao" value="mantido">Manter</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center py-4">
+                                Nada para revisar aqui.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

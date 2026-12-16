@@ -225,21 +225,40 @@ class ReferenciaCeps:
 
 
 class IndiceTerritorios:
-    """Índice em memória da tabela territorios_sp."""
+    """Índice em memória da tabela territorios_sp.
 
-    def __init__(self, linhas):
+    Se `oficial` for passado (territorio_oficial.TabelaOficial, gerada dos mapas do GeoSampa),
+    a tabela antiga só decide o DISTRITO a partir do bairro; subprefeitura e conselho passam
+    a vir da divisão oficial daquele distrito. Distrito dividido entre dois conselhos
+    (Cidade Tiradentes, Grajaú) mantém o conselho da tabela só se ele for um dos oficiais."""
+
+    def __init__(self, linhas, oficial=None):
         """linhas: iterável de (bairro, distrito, subprefeitura, conselho)."""
+        self.oficial = oficial if oficial is not None and getattr(oficial, 'ok', False) else None
         self.por_bairro = {}
         self.por_distrito = {}
         for bairro, distrito, sub, conselho in linhas:
-            t = Territorio((bairro or '').strip(), (distrito or '').strip(),
-                           (sub or '').strip(), (conselho or '').strip())
+            t = self._oficializar(Territorio((bairro or '').strip(), (distrito or '').strip(),
+                                             (sub or '').strip(), (conselho or '').strip()))
             nb = normalizar_bairro(t.bairro)
             if nb:
                 self.por_bairro.setdefault(nb, []).append(t)
             nd = normalizar_nome(t.distrito)
             if nd:
                 self.por_distrito.setdefault(nd, []).append(t)
+
+    def _oficializar(self, t):
+        if not self.oficial or not t.distrito:
+            return t
+        of = self.oficial.do_distrito(t.distrito)
+        if not of:
+            return t
+        conss = of['conselhos']
+        if len(conss) == 1:
+            conselho = conss[0]
+        else:
+            conselho = next((c for c in conss if normalizar_nome(c) == normalizar_nome(t.conselho)), '')
+        return Territorio(t.bairro, of['distrito'], of['subprefeitura'], conselho)
 
     @staticmethod
     def _distintos(territorios):
@@ -272,7 +291,12 @@ class IndiceTerritorios:
         return Resultado('nao_encontrado', bairro)
 
     def completar_por_distrito(self, distrito):
-        """Subprefeitura e conselho que a tabela associa a um distrito — só se forem únicos."""
+        """Subprefeitura e conselho que a tabela associa a um distrito — só se forem únicos.
+        Com a tabela oficial carregada, ela vence."""
+        if self.oficial:
+            of = self.oficial.do_distrito(distrito)
+            if of:
+                return of['subprefeitura'], (of['conselhos'][0] if len(of['conselhos']) == 1 else '')
         linhas = self.por_distrito.get(normalizar_nome(distrito), [])
         subs = {t.subprefeitura for t in linhas if t.subprefeitura}
         conss = {t.conselho for t in linhas if t.conselho}
